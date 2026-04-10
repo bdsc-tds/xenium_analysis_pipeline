@@ -11,7 +11,7 @@ def is_int_counts4runReferenceBasedRCTD(wildcards, input) -> bool:
         return False
 
     return False if re.match(
-        "proseg_expected",
+        r"^proseg_expected$|^basis\w*?_expected$|^semi_basis\w*?_expected$",
         wildcards.segmentation_id,
         flags=re.IGNORECASE,
     ) else True
@@ -94,7 +94,7 @@ rule runReferenceBasedRCTD:
     script:
         "../../../scripts/_cell_type_annotation/_reference_based/rctd.R"
 
-use rule runReferenceBasedRCTD as runPostCountCorrectionBySplitReferenceBasedRCTD with:
+use rule runReferenceBasedRCTD as runPostCountCorrectionReferenceBasedRCTD with:
     input:
         query=lambda wildcards: get_path2query4annotation(
             wildcards,
@@ -113,7 +113,7 @@ use rule runReferenceBasedRCTD as runPostCountCorrectionBySplitReferenceBasedRCT
     log:
         f'{config["output_path"]}/post_count_correction_cell_type_annotation/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/{{annotation_id}}/logs/runPostCountCorrectionBySplitReferenceBasedRCTD.log'
     wildcard_constraints:
-        count_correction_id=r"split.+",
+        count_correction_id=r"(split|semi_basis_).+",
         annotation_id=r"reference_based/.+/rctd_.+"
 
 use rule runReferenceBasedRCTD as runPostCountCorrectionByOvrlpyReferenceBasedRCTD with:

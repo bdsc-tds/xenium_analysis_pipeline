@@ -20,7 +20,6 @@ def parse_args():
 
     sys_args_parser.add_argument(
         "-i",
-        required=True,
         type=str,
         help="path to the input analysis summary file from teh raw data",
     )
@@ -31,11 +30,14 @@ def parse_args():
         help="path to the log file",
     )
     sys_args_parser.add_argument(
-        "-o", required=True, type=str, help="path to the output json file"
+        "-o",
+        required=True,
+        type=str,
+        help="path to the output json file",
     )
 
     ret = sys_args_parser.parse_args()
-    if not os.path.isfile(ret.i):
+    if ret.i is not None and not os.path.isfile(ret.i):
         raise RuntimeError(
             f"Error! Input analysis summary file does not exist: {ret.i}"
         )
@@ -143,15 +145,20 @@ if __name__ == "__main__":
         sys.stdout = _log
         sys.stderr = _log
 
-    raw_data_version = parse_version(extract_raw_data_verion(args.i))
-    system_software_version = parse_version(extract_system_software_version())
-
     versions: dict = {}
-    versions["raw_data_version"] = serialise_tuple(raw_data_version)
+
+    system_software_version = parse_version(extract_system_software_version())
     versions["system_software_version"] = serialise_tuple(system_software_version)
-    versions["match"] = serialise_tuple(
-        match_versions(raw_data_version, system_software_version)
-    )
+
+    if args.i is not None:
+        raw_data_version = parse_version(extract_raw_data_verion(args.i))
+        versions["raw_data_version"] = serialise_tuple(raw_data_version)
+        versions["match"] = serialise_tuple(
+            match_versions(
+                raw_data_version,
+                system_software_version,
+            )
+        )
 
     with open(args.o, "w", encoding="utf-8") as fh:
         json.dump(versions, fh)

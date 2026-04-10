@@ -1,0 +1,34 @@
+name: basis_cuda
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - cython=3.1.3
+  - pytorch-gpu=2.7.1
+  - torchvision
+  - torchaudio
+  - cuda-version=12.6
+  - graph-tool=2.97
+  - numpy=2.2.6
+  - pandas=2.3.1
+  - pyarrow=20.0.0
+  - scipy=1.15.2
+  - scikit-learn=1.7.0
+  - matplotlib=3.10.3
+  - zarr=3.1.5
+  - tqdm=4.67.1
+  - tensorboard=2.19.0
+  - scanpy=1.11.3
+  - geopandas=1.1.1
+  - shapely=2.1.1
+  - uv=0.9.17
+  - ipython=9.6.0
+  - tomli=2.4.0
+  - spatialdata-io=0.6.0
+  - spatialdata=0.7.2
+  - python-igraph=0.11.9
+  - git
+  - pip
+  - uv
+  - pip:
+    - rctd-py==0.3.0

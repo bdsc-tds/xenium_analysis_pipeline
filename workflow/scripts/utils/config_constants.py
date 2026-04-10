@@ -24,6 +24,8 @@ WILDCARDS_SEGMENTATION_NAME: str = "_segmentation"
 WILDCARDS_COMPACT_SEGMENTATION_NAME: str = "_compact_segmentation"
 # Child of `WILDCARDS_NAME` (second level); a list of count correction methods.
 WILDCARDS_COUNT_CORRECTION_NAME: str = "_count_correction"
+# Child of `WILDCARDS_NAME` (second level); a list of compact values for count correction methods. They should only be used in count correction tasks.
+WILDCARDS_COMPACT_COUNT_CORRECTION_NAME: str = "_compact_count_correction"
 # Child of `WILDCARDS_NAME` (second level); a list of segmentation methods to be used in transcripts processing when running Ovrlpy.
 WILDCARDS_SEGMENTATION4OVRLPY_NAME: str = "_segmentation4ovrlpy"
 # Child of `WILDCARDS_NAME` (second level); a list of values for normalization methods with Seurat.
@@ -66,3 +68,5 @@ EXPERIMENTS_CELL_TYPE_ANNOTATION_REFERENCE_FILES_NAME: str = "paths"
 EXPERIMENTS_CELL_TYPE_ANNOTATION_LEVELS_NAME: str = "levels"
 # Child of EXPERIMENTS_CELL_TYPE_ANNOTATION_NAME (third level); for the minimum number of cells required per cell type for cell type annotation on condition level.
 EXPERIMENTS_CELL_TYPE_ANNOTATION_CELL_MIN_INSTANCES_NAME: str = "cell_min_instances"
+# Child of EXPERIMENTS_CELL_TYPE_ANNOTATION_NAME (third level); for the levels specified above to be fed as input to BASIS under semi-supervising mode.
+EXPERIMENTS_CELL_TYPE_ANNOTATION_SEMI_BASIS_LEVELS_NAME: str = "_semi_basis_levels"

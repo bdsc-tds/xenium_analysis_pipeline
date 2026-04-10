@@ -13,6 +13,10 @@ condition_1:
         # Minimum number of cells required per cell type. Can be decreased for smaller references.
         cell_min_instance: 25
 
+        # Annotation levels feeding into BASIS under semi-supervising mode.
+        _semi_basis_levels:
+          -
+
       ref_2_name:
         path: /path/to/reference_2
         levels:
@@ -20,6 +24,10 @@ condition_1:
 
         # Minimum number of cells required per cell type. Can be decreased for smaller references.
         cell_min_instance: 25
+
+        # Annotation levels feeding into BASIS under semi-supervising mode.
+        _semi_basis_levels:
+          -
 
   gene_panel_1:
     _gene_panel_file: /path/to/or/name/of/gene/panel/file

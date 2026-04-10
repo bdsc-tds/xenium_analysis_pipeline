@@ -52,7 +52,8 @@ Explanation of wildcards:
 - coexpression_id: The name of a coexpression method and target counts to be used in a format of "method_counts".
 - normalisation_id: The name of a normalisation method to be used.
 - annotation_id: The name of cell-type annotation to be used in a format "approach/reference_name/method/level/mode". E.g., "reference_based/matched_reference/rctd/Level3/single_cell".
-- count_correction_id: The name of a count correction method to be used after segmentation.
+- compact_count_correction_id: The name of a count correction method to only be used in count correction tasks.
+- count_correction_id: The name of a count correction method to be used in the tasks following count correction.
 - segmentation_id4ovrlpy: The name of segmentation methods to be used in transcripts processing when running Ovrlpy.
 - doublet_id: The name of a doublet finding method to be used.
 - marker_id: The name of a marker gene detection method to be used.
@@ -123,17 +124,22 @@ ANNOTATION_ID = uniquify_elements_in_list(
         ).values()
     ]
 )
-COUNT_CORRECTION_ID=get_dict_value(
+COMPACT_COUNT_CORRECTION_ID = get_dict_value(
+    config,
+    cc.WILDCARDS_NAME,
+    cc.WILDCARDS_COMPACT_COUNT_CORRECTION_NAME,
+)
+COUNT_CORRECTION_ID = get_dict_value(
     config,
     cc.WILDCARDS_NAME,
     cc.WILDCARDS_COUNT_CORRECTION_NAME,
 )
-SEGMENTATION_ID4OVRLPY=get_dict_value(
+SEGMENTATION_ID4OVRLPY = get_dict_value(
     config,
     cc.WILDCARDS_NAME,
     cc.WILDCARDS_SEGMENTATION4OVRLPY_NAME,
 )
-DOUBLET_ID=get_dict_value(
+DOUBLET_ID = get_dict_value(
     config,
     cc.WILDCARDS_NAME,
     cc.WILDCARDS_DOUBLET_FINDING_NAME,
@@ -156,6 +162,7 @@ wildcard_constraints:
     coexpression_id='|'.join([re.escape(i) for i in COEXPRESSION_ID]),
     normalisation_id='|'.join([re.escape(i) for i in NORMALISATION_ID]),
     annotation_id='|'.join([re.escape(i) for i in ANNOTATION_ID]),
+    compact_count_correction_id="|".join([re.escape(i) for i in COMPACT_COUNT_CORRECTION_ID]),
     count_correction_id="|".join([re.escape(i) for i in COUNT_CORRECTION_ID]),
     segmentation_id4ovrlpy="|".join([re.escape(i) for i in SEGMENTATION_ID4OVRLPY]),
     doublet_id="|".join([re.escape(i) for i in DOUBLET_ID]),
@@ -184,6 +191,445 @@ include: 'rules/geo_sub.smk'
 #######################################
 #              Functions              #
 #######################################
+
+def _get_samples_by_conditions() -> dict[str, list[str]]:
+    return get_dict_value(
+        config,
+        "experiments",
+        cc.EXPERIMENTS_COLLECTIONS_NAME,
+        cc.EXPERIMENTS_COLLECTIONS_CONDITIONS_NAME,
+    )
+
+
+def _get_annotations_by_conditions(
+    *,
+    rctd_only: bool = False,
+) -> dict[str, list[str]]:
+    annotations_by_conditions: dict[str, list[str]] = get_dict_value(
+        config,
+        cc.WILDCARDS_NAME,
+        cc.WILDCARDS_CELL_TYPE_ANNOTATION_NAME,
+    )
+
+    if not rctd_only:
+        return annotations_by_conditions
+
+    return {
+        cond: [
+            i
+            for i in anno
+            if re.match(
+                r".+/rctd_.+",
+                i,
+                flags=re.IGNORECASE,
+            ) is not None
+        ]
+        for cond, anno in annotations_by_conditions.items()
+    }
+
+
+def _get_samples_annotations(
+    *,
+    rctd_only: bool = False,
+) -> list[tuple[str, str]]:
+    return cross_values_by_key(
+        _get_samples_by_conditions(),
+        _get_annotations_by_conditions(
+            rctd_only=rctd_only,
+        ),
+    )
+
+
+def _has_rctd_annotations() -> bool:
+    return any(
+        re.match(
+            r".+/rctd_.+",
+            i,
+            flags=re.IGNORECASE,
+        ) is not None
+        for i in ANNOTATION_ID
+    )
+
+
+def _get_split_methods(method_ids: list[str]) -> list[str]:
+    split_methods: list[str] = [
+        i
+        for i in method_ids
+        if re.match(
+            r"^split_.+$",
+            i,
+            flags=re.IGNORECASE,
+        ) is not None
+    ]
+
+    if len(split_methods) > 0 and "split_fully_purified" not in split_methods:
+        raise RuntimeError("Error! If any method from 'split_*' is specified, then 'split_fully_purified' must be specified as well.")
+
+    return split_methods
+
+
+def _get_semi_basis_methods(method_ids: list[str]) -> list[str]:
+    return [
+        i
+        for i in method_ids
+        if re.match(
+            r"^semi_basis.*",
+            i,
+            flags=re.IGNORECASE,
+        ) is not None
+    ]
+
+
+def _get_semi_basis_config(
+    method_ids: list[str],
+) -> tuple[list[str], str, str] | None:
+    semi_basis_methods: list[str] = _get_semi_basis_methods(method_ids)
+
+    if len(semi_basis_methods) == 0:
+        return None
+
+    return (
+        semi_basis_methods,
+        get_dict_value(
+            config,
+            "count_correction",
+            semi_basis_methods[0],
+            "load_from",
+        ),
+        get_dict_value(
+            config,
+            "count_correction",
+            semi_basis_methods[0],
+            "annotation_from",
+        ),
+    )
+
+
+def _get_samples_annotations4semi_basis(
+    semi_basis_annotation_method: str,
+) -> list[tuple[str, str]]:
+    annotations_by_conditions: dict[str, list[str]] = {}
+
+    for cond, annotations in _get_annotations_by_conditions().items():
+        annotations_by_conditions[cond] = []
+        for annotation_id in annotations:
+            ref: str = extract_layers_from_experiments(
+                annotation_id,
+                [0, 1],
+            )[0]
+            annotation_method: str = extract_layers_from_experiments(
+                annotation_id,
+                2,
+            )[0]
+            annotation_level: str = extract_layers_from_experiments(
+                annotation_id,
+                3,
+            )[0]
+
+            if annotation_method == semi_basis_annotation_method and annotation_level in get_dict_value(
+                config,
+                "experiments",
+                cc.EXPERIMENTS_CELL_TYPE_ANNOTATION_SEMI_BASIS_LEVELS_NAME,
+                cond,
+                ref,
+                inexist_key_ok=True,
+                replace_none=[],
+            ):
+                annotations_by_conditions[cond].append(annotation_id)
+
+    return cross_values_by_key(
+        _get_samples_by_conditions(),
+        annotations_by_conditions,
+    )
+
+
+def _get_semi_basis_context(
+    config_method_ids: list[str],
+    output_method_ids: list[str],
+) -> tuple[str, list[str], list[tuple[str, str]]] | None:
+    semi_basis_config = _get_semi_basis_config(config_method_ids)
+    if semi_basis_config is None:
+        return None
+
+    _, semi_basis_seg, semi_basis_anno = semi_basis_config
+    if semi_basis_seg not in COMPACT_SEGMENTATION_ID:
+        return None
+
+    return (
+        semi_basis_seg,
+        _get_semi_basis_methods(output_method_ids),
+        _get_samples_annotations4semi_basis(semi_basis_anno),
+    )
+
+
+def _get_ovrlpy_components() -> list[str]:
+    return [
+        "ovrlpy",
+        f'signal_integrity_threshold={get_dict_value(
+            config,
+            "count_correction",
+            "ovrlpy",
+            "signal_integrity_threshold",
+        )}',
+    ]
+
+
+def _get_resolvi_components(method: str) -> list[str]:
+    return [
+        method,
+        f'mixture_k={get_dict_value(
+            config,
+            "count_correction",
+            "resolvi",
+            "train",
+            "mixture_k",
+        )}',
+        f'num_samples={get_dict_value(
+            config,
+            "count_correction",
+            "resolvi",
+            "predict",
+            "num_samples",
+        )}',
+    ]
+
+
+def _extend_by_seg_sample_method(
+    ret: list[str],
+    *,
+    prefix: str,
+    method_components: list[str],
+    filenames: list[str],
+    include_normalisation: bool,
+) -> None:
+    if include_normalisation:
+        ret.extend(
+            [
+                os.path.join(
+                    prefix,
+                    i,
+                    j,
+                    *method_components,
+                    k,
+                    l,
+                )
+                for i in SEGMENTATION_ID
+                for j in SAMPLE_ID
+                for k in NORMALISATION_ID
+                for l in filenames
+            ]
+        )
+    else:
+        ret.extend(
+            [
+                os.path.join(
+                    prefix,
+                    i,
+                    j,
+                    *method_components,
+                    k,
+                )
+                for i in SEGMENTATION_ID
+                for j in SAMPLE_ID
+                for k in filenames
+            ]
+        )
+
+
+def _extend_by_seg_sample_norm_annotation_method(
+    ret: list[str],
+    *,
+    prefix: str,
+    method_components: list[str],
+    filenames: list[str],
+    samples_annotations: list[tuple[str, str]],
+    append_norm_after_method: bool,
+    append_annotation_after_method_norm: bool,
+) -> None:
+    if append_norm_after_method and append_annotation_after_method_norm:
+        ret.extend(
+            [
+                os.path.join(
+                    prefix,
+                    i,
+                    j[0],
+                    k,
+                    j[1],
+                    *method_components,
+                    k,
+                    j[1],
+                    l,
+                )
+                for i in SEGMENTATION_ID
+                for j in samples_annotations
+                for k in NORMALISATION_ID
+                for l in filenames
+            ]
+        )
+    elif append_norm_after_method:
+        ret.extend(
+            [
+                os.path.join(
+                    prefix,
+                    i,
+                    j[0],
+                    k,
+                    j[1],
+                    *method_components,
+                    k,
+                    l,
+                )
+                for i in SEGMENTATION_ID
+                for j in samples_annotations
+                for k in NORMALISATION_ID
+                for l in filenames
+            ]
+        )
+    else:
+        ret.extend(
+            [
+                os.path.join(
+                    prefix,
+                    i,
+                    j[0],
+                    k,
+                    j[1],
+                    *method_components,
+                    l,
+                )
+                for i in SEGMENTATION_ID
+                for j in samples_annotations
+                for k in NORMALISATION_ID
+                for l in filenames
+            ]
+        )
+
+
+def _extend_by_seg_sample_method_norm_annotation(
+    ret: list[str],
+    *,
+    prefix: str,
+    method_components: list[str],
+    filenames: list[str],
+    samples_annotations: list[tuple[str, str]],
+) -> None:
+    ret.extend(
+        [
+            os.path.join(
+                prefix,
+                i,
+                j[0],
+                *method_components,
+                k,
+                j[1],
+                l,
+            )
+            for i in SEGMENTATION_ID
+            for j in samples_annotations
+            for k in NORMALISATION_ID
+            for l in filenames
+        ]
+    )
+
+
+def _get_output4post_count_correction_generic(
+    *,
+    prefix: str,
+    filenames: list[str],
+    allow_supervised: bool,
+    allow_split: bool,
+    supervised_skip_message: str,
+    split_skip_message_template: str,
+) -> list[str]:
+    ret: list[str] = []
+    samples_annotations_all: list[tuple[str, str]] = _get_samples_annotations()
+
+    # Results from Ovrlpy, if it is specified.
+    if "ovrlpy" in COUNT_CORRECTION_ID:
+        _extend_by_seg_sample_method_norm_annotation(
+            ret,
+            prefix=prefix,
+            method_components=_get_ovrlpy_components(),
+            filenames=filenames,
+            samples_annotations=samples_annotations_all,
+        )
+
+    # Results from `resolvi_unsupervised`, if it is specified.
+    if "resolvi_unsupervised" in COUNT_CORRECTION_ID:
+        _extend_by_seg_sample_method_norm_annotation(
+            ret,
+            prefix=prefix,
+            method_components=_get_resolvi_components("resolvi_unsupervised"),
+            filenames=filenames,
+            samples_annotations=samples_annotations_all,
+        )
+
+    # Results from `resolvi_supervised`, if it is specified.
+    if "resolvi_supervised" in COUNT_CORRECTION_ID:
+        if allow_supervised:
+            _extend_by_seg_sample_norm_annotation_method(
+                ret,
+                prefix=prefix,
+                method_components=_get_resolvi_components("resolvi_supervised"),
+                filenames=filenames,
+                samples_annotations=samples_annotations_all,
+                append_norm_after_method=True,
+                append_annotation_after_method_norm=True,
+            )
+        else:
+            print(supervised_skip_message)
+
+    # Results from `split_*`, if they are specified.
+    split_methods: list[str] = _get_split_methods(COUNT_CORRECTION_ID)
+    if len(split_methods) > 0:
+        if allow_split:
+            samples_annotations_rctd: list[tuple[str, str]] = _get_samples_annotations(
+                rctd_only=True,
+            )
+            for method in split_methods:
+                _extend_by_seg_sample_norm_annotation_method(
+                    ret,
+                    prefix=prefix,
+                    method_components=[method],
+                    filenames=filenames,
+                    samples_annotations=samples_annotations_rctd,
+                    append_norm_after_method=True,
+                    append_annotation_after_method_norm=True,
+                )
+        else:
+            print(split_skip_message_template.format(
+                methods=",".join(split_methods),
+            ))
+    
+    # Results from `semi_basis_*`, if they are specified.
+    semi_basis_context = _get_semi_basis_context(
+        COMPACT_COUNT_CORRECTION_ID,
+        COUNT_CORRECTION_ID,
+    )
+    if semi_basis_context is not None:
+        semi_basis_seg, semi_basis_methods, samples_annotations = semi_basis_context
+        ret.extend(
+            [
+                os.path.join(
+                    prefix,
+                    semi_basis_seg,
+                    i[0],
+                    j,
+                    i[1],
+                    k,
+                    j,
+                    i[1],
+                    l,
+                )
+                for i in samples_annotations
+                for j in NORMALISATION_ID
+                for k in semi_basis_methods
+                for l in filenames
+            ]
+        )
+
+    return ret
+
 
 def get_output4reports(
     run_cell_type_annotation: bool,
@@ -228,14 +674,7 @@ def get_output4reports(
         "_qc",
         "_create_dummy_table",
         replace_none=False,
-    )) and any(
-        False if re.match(
-            r".+/rctd_.+",
-            i,
-            flags=re.IGNORECASE,
-        ) is None else True
-        for i in ANNOTATION_ID
-    ):
+    )) and _has_rctd_annotations():
         ret.extend(
             [
                 os.path.join(
@@ -256,186 +695,85 @@ def get_output4reports(
 
         # Results from Ovrlpy, if it is specified.
         if "ovrlpy" in COUNT_CORRECTION_ID:
-            ret.extend(
-                [
-                    os.path.join(
-                        prefix,
-                        i,
-                        j,
-                        "ovrlpy",
-                        f'signal_integrity_threshold={get_dict_value(
-                            config,
-                            "count_correction",
-                            "ovrlpy",
-                            "signal_integrity_threshold",
-                        )}',
-                        k,
-                        "standard_seurat_analysis.html",
-                    )
-                    for i in SEGMENTATION_ID
-                    for j in SAMPLE_ID
-                    for k in NORMALISATION_ID
-                ]
+            _extend_by_seg_sample_method(
+                ret,
+                prefix=prefix,
+                method_components=_get_ovrlpy_components(),
+                filenames=["standard_seurat_analysis.html"],
+                include_normalisation=True,
             )
 
         # Results from `resolvi_unsupervised`, if it is specified.
         if "resolvi_unsupervised" in COUNT_CORRECTION_ID:
-            ret.extend(
-                [
-                    os.path.join(
-                        prefix,
-                        i,
-                        j,
-                        "resolvi_unsupervised",
-                        f'mixture_k={get_dict_value(
-                            config,
-                            "count_correction",
-                            "resolvi",
-                            "train",
-                            "mixture_k",
-                        )}',
-                        f'num_samples={get_dict_value(
-                            config,
-                            "count_correction",
-                            "resolvi",
-                            "predict",
-                            "num_samples",
-                        )}',
-                        k,
-                        "standard_seurat_analysis.html",
-                    )
-                    for i in SEGMENTATION_ID
-                    for j in SAMPLE_ID
-                    for k in NORMALISATION_ID
-                ]
+            _extend_by_seg_sample_method(
+                ret,
+                prefix=prefix,
+                method_components=_get_resolvi_components("resolvi_unsupervised"),
+                filenames=["standard_seurat_analysis.html"],
+                include_normalisation=True,
             )
 
         if run_cell_type_annotation:
-
-            samples_by_conditions: dict[str, list[str]] = get_dict_value(
-                config,
-                "experiments",
-                cc.EXPERIMENTS_COLLECTIONS_NAME,
-                cc.EXPERIMENTS_COLLECTIONS_CONDITIONS_NAME,
-            )
+            samples_annotations_all: list[tuple[str, str]] = _get_samples_annotations()
 
             # Results from `resolvi_supervised`, if it is specified, and cell tyep annotation is configured to run.
             if "resolvi_supervised" in COUNT_CORRECTION_ID:
-                if run_cell_type_annotation:
-                    annotations_by_conditions: dict[str, list[str]] = get_dict_value(
-                        config,
-                        cc.WILDCARDS_NAME,
-                        cc.WILDCARDS_CELL_TYPE_ANNOTATION_NAME,
-                    )
-
-                    samples_annotations: list[tuple[str, str]] = cross_values_by_key(
-                        samples_by_conditions,
-                        annotations_by_conditions,
-                    )
-
-                    ret.extend(
-                        [
-                            os.path.join(
-                                prefix,
-                                i,
-                                j[0],
-                                k,
-                                j[1],
-                                "resolvi_supervised",
-                                f'mixture_k={get_dict_value(
-                                    config,
-                                    "count_correction",
-                                    "resolvi",
-                                    "train",
-                                    "mixture_k",
-                                )}',
-                                f'num_samples={get_dict_value(
-                                    config,
-                                    "count_correction",
-                                    "resolvi",
-                                    "predict",
-                                    "num_samples",
-                                )}',
-                                k,
-                                "standard_seurat_analysis.html",
-                            )
-                            for i in SEGMENTATION_ID
-                            for j in samples_annotations
-                            for k in NORMALISATION_ID
-                        ]
-                    )
-                else:
-                    print(
-                        'No results from count correction method "resolvi_supervised" will be generated even though it is configured to run, as annotation isn\'t.',
-                    )
+                _extend_by_seg_sample_norm_annotation_method(
+                    ret,
+                    prefix=prefix,
+                    method_components=_get_resolvi_components("resolvi_supervised"),
+                    filenames=["standard_seurat_analysis.html"],
+                    samples_annotations=samples_annotations_all,
+                    append_norm_after_method=True,
+                    append_annotation_after_method_norm=False,
+                )
             
             # Results from `split_*`, if they are specified.
-            split_methods: list[str] = [
-                i
-                for i in COUNT_CORRECTION_ID
-                if re.match(
-                    r"^split_.+$",
-                    i,
-                    flags=re.IGNORECASE,
-                ) is not None
-            ]
-
+            split_methods: list[str] = _get_split_methods(COUNT_CORRECTION_ID)
             if len(split_methods) > 0:
-                if "split_fully_purified" not in split_methods:
-                    raise RuntimeError("Error! If any method from 'split_*' is specified, then 'split_fully_purified' must be specified as well.")
-
-                if run_cell_type_annotation and any(
-                    False if re.match(
-                        r".+/rctd_.+",
-                        i,
-                        flags=re.IGNORECASE,
-                    ) is None else True
-                    for i in ANNOTATION_ID
-                ):
-                    annotations_by_conditions: dict[str, list[str]] = {
-                        cond: [
-                            i
-                            for i in anno
-                            if re.match(
-                                r".+/rctd_.+",
-                                i,
-                                flags=re.IGNORECASE,
-                            ) is not None
-                        ]
-                        for cond, anno in get_dict_value(
-                            config,
-                            cc.WILDCARDS_NAME,
-                            cc.WILDCARDS_CELL_TYPE_ANNOTATION_NAME,
-                        ).items()
-                    }
-
-                    samples_annotations: list[tuple[str, str]] = cross_values_by_key(
-                        samples_by_conditions,
-                        annotations_by_conditions,
+                if _has_rctd_annotations():
+                    samples_annotations_rctd: list[tuple[str, str]] = _get_samples_annotations(
+                        rctd_only=True,
                     )
-
-                    ret.extend(
-                        [
-                            os.path.join(
-                                prefix,
-                                i,
-                                j[0],
-                                k,
-                                j[1],
-                                l,
-                                k,
-                                "standard_seurat_analysis.html",
-                            )
-                            for i in SEGMENTATION_ID
-                            for j in samples_annotations
-                            for k in NORMALISATION_ID
-                            for l in split_methods
-                        ]
-                    )
+                    for method in split_methods:
+                        _extend_by_seg_sample_norm_annotation_method(
+                            ret,
+                            prefix=prefix,
+                            method_components=[method],
+                            filenames=["standard_seurat_analysis.html"],
+                            samples_annotations=samples_annotations_rctd,
+                            append_norm_after_method=True,
+                            append_annotation_after_method_norm=False,
+                        )
                 else:
                     print(
                         f'No results from count correction methods {",".join(split_methods)} will be generated even though they are configured to run, as annotation using RCTD isn\'t.',
                     )
+
+            # Results from `semi_basis_*`, if they are specified.
+            semi_basis_context = _get_semi_basis_context(
+                COMPACT_COUNT_CORRECTION_ID,
+                COUNT_CORRECTION_ID,
+            )
+            if semi_basis_context is not None:
+                semi_basis_seg, semi_basis_methods, samples_annotations = semi_basis_context
+                ret.extend(
+                    [
+                        os.path.join(
+                            prefix,
+                            semi_basis_seg,
+                            i[0],
+                            j,
+                            i[1],
+                            k,
+                            j,
+                            "standard_seurat_analysis.html",
+                        )
+                        for i in samples_annotations
+                        for j in NORMALISATION_ID
+                        for k in semi_basis_methods
+                    ]
+                )
 
     return ret
 
@@ -484,6 +822,31 @@ def get_output4cleanup() -> list[str]:
                     "tiles.tgz",
                 )
                 for i in SAMPLE_ID
+            ]
+        )
+
+    # Get the path to the normalised results from semi-BASIS.
+    semi_basis_context = _get_semi_basis_context(
+        COMPACT_COUNT_CORRECTION_ID,
+        COMPACT_COUNT_CORRECTION_ID,
+    )
+    if semi_basis_context is not None:
+        semi_basis_seg, semi_basis_methods, samples_annotations = semi_basis_context
+        semi_basis_prefix: str = f'{config["output_path"]}/count_correction/{semi_basis_seg}'
+        ret.extend(
+            [
+                os.path.join(
+                    segger_prefix,
+                    i[0],
+                    j,
+                    i[1],
+                    k,
+                    "normalised_results",
+                    "_auxiliary_files.tar",
+                )
+                for i in samples_annotations
+                for j in NORMALISATION_ID
+                for k in semi_basis_methods
             ]
         )
 
@@ -746,7 +1109,7 @@ def get_output4marker_genes() -> list[str]:
 def get_output4count_correction(
     run_cell_type_annotation: bool,
 ) -> list[str]:
-    if len(COUNT_CORRECTION_ID) == 0:
+    if len(COMPACT_COUNT_CORRECTION_ID) == 0:
         raise RuntimeError("Error! No methods for count correction specified.")
     
     ret: list[str] = []
@@ -754,107 +1117,36 @@ def get_output4count_correction(
     prefix: str = f'{config["output_path"]}/count_correction'
 
     # Results from Ovrlpy, if it is specified.
-    if "ovrlpy" in COUNT_CORRECTION_ID:
-        ret.extend(
-            [
-                os.path.join(
-                    prefix,
-                    i,
-                    j,
-                    "ovrlpy",
-                    f'signal_integrity_threshold={get_dict_value(
-                        config,
-                        "count_correction",
-                        "ovrlpy",
-                        "signal_integrity_threshold",
-                    )}',
-                    "corrected_counts.h5",
-                )
-                for i in SEGMENTATION_ID
-                for j in SAMPLE_ID
-            ]
+    if "ovrlpy" in COMPACT_COUNT_CORRECTION_ID:
+        _extend_by_seg_sample_method(
+            ret,
+            prefix=prefix,
+            method_components=_get_ovrlpy_components(),
+            filenames=["corrected_counts.h5"],
+            include_normalisation=False,
         )
 
     # Results from `resolvi_unsupervised`, if it is specified.
-    if "resolvi_unsupervised" in COUNT_CORRECTION_ID:
-        ret.extend(
-            [
-                os.path.join(
-                    prefix,
-                    i,
-                    j,
-                    "resolvi_unsupervised",
-                    f'mixture_k={get_dict_value(
-                        config,
-                        "count_correction",
-                        "resolvi",
-                        "train",
-                        "mixture_k",
-                    )}',
-                    f'num_samples={get_dict_value(
-                        config,
-                        "count_correction",
-                        "resolvi",
-                        "predict",
-                        "num_samples",
-                    )}',
-                    "corrected_counts.h5",
-                )
-                for i in SEGMENTATION_ID
-                for j in SAMPLE_ID
-            ]
+    if "resolvi_unsupervised" in COMPACT_COUNT_CORRECTION_ID:
+        _extend_by_seg_sample_method(
+            ret,
+            prefix=prefix,
+            method_components=_get_resolvi_components("resolvi_unsupervised"),
+            filenames=["corrected_counts.h5"],
+            include_normalisation=False,
         )
 
-    samples_by_conditions: dict[str, list[str]] = get_dict_value(
-        config,
-        "experiments",
-        cc.EXPERIMENTS_COLLECTIONS_NAME,
-        cc.EXPERIMENTS_COLLECTIONS_CONDITIONS_NAME,
-    )
-
     # Results from `resolvi_supervised`, if it is specified, and cell tyep annotation is configured to run.
-    if "resolvi_supervised" in COUNT_CORRECTION_ID:
+    if "resolvi_supervised" in COMPACT_COUNT_CORRECTION_ID:
         if run_cell_type_annotation:
-            annotations_by_conditions: dict[str, list[str]] = get_dict_value(
-                config,
-                cc.WILDCARDS_NAME,
-                cc.WILDCARDS_CELL_TYPE_ANNOTATION_NAME,
-            )
-
-            samples_annotations: list[tuple[str, str]] = cross_values_by_key(
-                samples_by_conditions,
-                annotations_by_conditions,
-            )
-
-            ret.extend(
-                [
-                    os.path.join(
-                        prefix,
-                        i,
-                        j[0],
-                        k,
-                        j[1],
-                        "resolvi_supervised",
-                        f'mixture_k={get_dict_value(
-                            config,
-                            "count_correction",
-                            "resolvi",
-                            "train",
-                            "mixture_k",
-                        )}',
-                        f'num_samples={get_dict_value(
-                            config,
-                            "count_correction",
-                            "resolvi",
-                            "predict",
-                            "num_samples",
-                        )}',
-                        "corrected_counts.h5",
-                    )
-                    for i in SEGMENTATION_ID
-                    for j in samples_annotations
-                    for k in NORMALISATION_ID
-                ]
+            _extend_by_seg_sample_norm_annotation_method(
+                ret,
+                prefix=prefix,
+                method_components=_get_resolvi_components("resolvi_supervised"),
+                filenames=["corrected_counts.h5"],
+                samples_annotations=_get_samples_annotations(),
+                append_norm_after_method=False,
+                append_annotation_after_method_norm=False,
             )
         else:
             print(
@@ -862,71 +1154,50 @@ def get_output4count_correction(
             )
 
     # Results from `split_*`, if they are specified.
-    split_methods: list[str] = [
-        i
-        for i in COUNT_CORRECTION_ID
-        if re.match(
-            r"^split_.+$",
-            i,
-            flags=re.IGNORECASE,
-        ) is not None
-    ]
-
+    split_methods: list[str] = _get_split_methods(COMPACT_COUNT_CORRECTION_ID)
     if len(split_methods) > 0:
-        if "split_fully_purified" not in split_methods:
-            raise RuntimeError("Error! If any method from 'split_*' is specified, then 'split_fully_purified' must be specified as well.")
-
-        if run_cell_type_annotation and any(
-            False if re.match(
-                r".+/rctd_.+",
-                i,
-                flags=re.IGNORECASE,
-            ) is None else True
-            for i in ANNOTATION_ID
-        ):
-            annotations_by_conditions: dict[str, list[str]] = {
-                cond: [
-                    i
-                    for i in anno
-                    if re.match(
-                        r".+/rctd_.+",
-                        i,
-                        flags=re.IGNORECASE,
-                    ) is not None
-                ]
-                for cond, anno in get_dict_value(
-                    config,
-                    cc.WILDCARDS_NAME,
-                    cc.WILDCARDS_CELL_TYPE_ANNOTATION_NAME,
-                ).items()
-            }
-
-            samples_annotations: list[tuple[str, str]] = cross_values_by_key(
-                samples_by_conditions,
-                annotations_by_conditions,
+        if run_cell_type_annotation and _has_rctd_annotations():
+            samples_annotations_rctd: list[tuple[str, str]] = _get_samples_annotations(
+                rctd_only=True,
             )
-
+            for method in split_methods:
+                _extend_by_seg_sample_norm_annotation_method(
+                    ret,
+                    prefix=prefix,
+                    method_components=[method],
+                    filenames=["corrected_counts.h5", "corrected_counts_metadata.parquet"],
+                    samples_annotations=samples_annotations_rctd,
+                    append_norm_after_method=False,
+                    append_annotation_after_method_norm=False,
+                )
+        else:
+            print(
+                f'No results from count correction methods {",".join(split_methods)} will be generated even though they are configured to run, as annotation using RCTD isn\'t.',
+            )
+    
+    # Results from `semi_basis_*`, if they are specified.
+    if run_cell_type_annotation:
+        semi_basis_context = _get_semi_basis_context(
+            COMPACT_COUNT_CORRECTION_ID,
+            COMPACT_COUNT_CORRECTION_ID,
+        )
+        if semi_basis_context is not None:
+            semi_basis_seg, semi_basis_methods, samples_annotations = semi_basis_context
             ret.extend(
                 [
                     os.path.join(
                         prefix,
-                        i,
-                        j[0],
+                        semi_basis_seg,
+                        i[0],
+                        j,
+                        i[1],
                         k,
-                        j[1],
-                        l,
-                        m,
+                        "normalised_results",
                     )
-                    for i in SEGMENTATION_ID
-                    for j in samples_annotations
-                    for k in NORMALISATION_ID
-                    for l in split_methods
-                    for m in ["corrected_counts.h5", "corrected_counts_metadata.parquet"]
+                    for i in samples_annotations
+                    for j in NORMALISATION_ID
+                    for k in semi_basis_methods
                 ]
-            )
-        else:
-            print(
-                f'No results from count correction methods {",".join(split_methods)} will be generated even though they are configured to run, as annotation using RCTD isn\'t.',
             )
 
     return ret
@@ -935,201 +1206,14 @@ def get_output4count_correction(
 def get_output4post_count_correction_cell_type_annotation(
     run_cell_type_annotation: bool,
 ) -> list[str]:
-    prefix: str = f'{config["output_path"]}/post_count_correction_cell_type_annotation'
-    filenames: list[str] = ["output.rds", "labels.parquet", "scores.parquet"]
-
-    ret: list[str] = []
-
-    samples_by_conditions: dict[str, list[str]] = get_dict_value(
-        config,
-        "experiments",
-        cc.EXPERIMENTS_COLLECTIONS_NAME,
-        cc.EXPERIMENTS_COLLECTIONS_CONDITIONS_NAME,
+    return _get_output4post_count_correction_generic(
+        prefix=f'{config["output_path"]}/post_count_correction_cell_type_annotation',
+        filenames=["output.rds", "labels.parquet", "scores.parquet"],
+        allow_supervised=run_cell_type_annotation,
+        allow_split=run_cell_type_annotation and _has_rctd_annotations(),
+        supervised_skip_message='No cell type annotation results from count correction method "resolvi_supervised" will be generated even though it is configured to run, as annotation isn\'t.',
+        split_skip_message_template='No cell type annotation results from count correction methods {methods} will be generated even though they are configured to run, as annotation using RCTD isn\'t.',
     )
-
-    annotations_by_conditions: dict[str, list[str]] = get_dict_value(
-        config,
-        cc.WILDCARDS_NAME,
-        cc.WILDCARDS_CELL_TYPE_ANNOTATION_NAME,
-    )
-
-    samples_annotations: list[tuple[str, str]] = cross_values_by_key(
-        samples_by_conditions,
-        annotations_by_conditions,
-    )
-
-    # Results from Ovrlpy, if it is specified.
-    if "ovrlpy" in COUNT_CORRECTION_ID:
-        ret.extend(
-            [
-                os.path.join(
-                    prefix,
-                    i,
-                    j[0],
-                    "ovrlpy",
-                    f'signal_integrity_threshold={get_dict_value(
-                        config,
-                        "count_correction",
-                        "ovrlpy",
-                        "signal_integrity_threshold",
-                    )}',
-                    k,
-                    j[1],
-                    m,
-                )
-                for i in SEGMENTATION_ID
-                for j in samples_annotations
-                for k in NORMALISATION_ID
-                for m in filenames
-            ]
-        )
-
-    # Results from `resolvi_unsupervised`, if it is specified.
-    if "resolvi_unsupervised" in COUNT_CORRECTION_ID:
-        ret.extend(
-            [
-                os.path.join(
-                    prefix,
-                    i,
-                    j[0],
-                    "resolvi_unsupervised",
-                    f'mixture_k={get_dict_value(
-                        config,
-                        "count_correction",
-                        "resolvi",
-                        "train",
-                        "mixture_k",
-                    )}',
-                    f'num_samples={get_dict_value(
-                        config,
-                        "count_correction",
-                        "resolvi",
-                        "predict",
-                        "num_samples",
-                    )}',
-                    k,
-                    j[1],
-                    m,
-                )
-                for i in SEGMENTATION_ID
-                for j in samples_annotations
-                for k in NORMALISATION_ID
-                for m in filenames
-            ]
-        )
-
-    # Results from `resolvi_supervised`, if it is specified, and cell tyep annotation is configured to run.
-    if "resolvi_supervised" in COUNT_CORRECTION_ID:
-        if run_cell_type_annotation:
-            ret.extend(
-                [
-                    os.path.join(
-                        prefix,
-                        i,
-                        j[0],
-                        k,
-                        j[1],
-                        "resolvi_supervised",
-                        f'mixture_k={get_dict_value(
-                            config,
-                            "count_correction",
-                            "resolvi",
-                            "train",
-                            "mixture_k",
-                        )}',
-                        f'num_samples={get_dict_value(
-                            config,
-                            "count_correction",
-                            "resolvi",
-                            "predict",
-                            "num_samples",
-                        )}',
-                        k,
-                        j[1],
-                        l,
-                    )
-                    for i in SEGMENTATION_ID
-                    for j in samples_annotations
-                    for k in NORMALISATION_ID
-                    for l in filenames
-                ]
-            )
-        else:
-            print(
-                'No cell type annotation results from count correction method "resolvi_supervised" will be generated even though it is configured to run, as annotation isn\'t.',
-            )
-
-    # Results from `split_*`, if they are specified.
-    split_methods: list[str] = [
-        i
-        for i in COUNT_CORRECTION_ID
-        if re.match(
-            r"^split_.+$",
-            i,
-            flags=re.IGNORECASE,
-        ) is not None
-    ]
-
-    if len(split_methods) > 0:
-        if "split_fully_purified" not in split_methods:
-            raise RuntimeError("Error! If any method from 'split_*' is specified, then 'split_fully_purified' must be specified as well.")
-
-        if run_cell_type_annotation and any(
-            False if re.match(
-                r".+/rctd_.+",
-                i,
-                flags=re.IGNORECASE,
-            ) is None else True
-            for i in ANNOTATION_ID
-        ):
-            annotations_by_conditions_split: dict[str, list[str]] = {
-                cond: [
-                    i
-                    for i in anno
-                    if re.match(
-                        r".+/rctd_.+",
-                        i,
-                        flags=re.IGNORECASE,
-                    ) is not None
-                ]
-                for cond, anno in get_dict_value(
-                    config,
-                    cc.WILDCARDS_NAME,
-                    cc.WILDCARDS_CELL_TYPE_ANNOTATION_NAME,
-                ).items()
-            }
-
-            samples_annotations_split: list[tuple[str, str]] = cross_values_by_key(
-                samples_by_conditions,
-                annotations_by_conditions_split,
-            )
-
-            ret.extend(
-                [
-                    os.path.join(
-                        prefix,
-                        i,
-                        j[0],
-                        k,
-                        j[1],
-                        l,
-                        k,
-                        j[1],
-                        m,
-                    )
-                    for i in SEGMENTATION_ID
-                    for j in samples_annotations_split
-                    for k in NORMALISATION_ID
-                    for l in split_methods
-                    for m in filenames
-                ]
-            )
-        else:
-            print(
-                f'No cell type annotation results from count correction methods {",".join(split_methods)} will be generated even though they are configured to run, as annotation using RCTD isn\'t.',
-            )
-
-    return ret
 
 
 def get_output4wrap(level: str) -> list[str]:
@@ -1152,199 +1236,17 @@ def get_output4geo_sub() -> str:
 
 
 def get_output4post_count_correction_neighborhood_analysis() -> list[str]:
-    prefix: str = f'{config["output_path"]}/post_count_correction_neighborhood_analysis'
-    filenames: list[str] = [
-        "spatial_neighborhood_scores.parquet",
-        "transcriptomic_neighborhood_scores.parquet",
-    ]
-
-    ret: list[str] = []
-
-    samples_by_conditions: dict[str, list[str]] = get_dict_value(
-        config,
-        "experiments",
-        cc.EXPERIMENTS_COLLECTIONS_NAME,
-        cc.EXPERIMENTS_COLLECTIONS_CONDITIONS_NAME,
+    return _get_output4post_count_correction_generic(
+        prefix=f'{config["output_path"]}/post_count_correction_neighborhood_analysis',
+        filenames=[
+            "spatial_neighborhood_scores.parquet",
+            "transcriptomic_neighborhood_scores.parquet",
+        ],
+        allow_supervised=True,
+        allow_split=_has_rctd_annotations(),
+        supervised_skip_message='No neighborhood analysis results from count correction method "resolvi_supervised" will be generated even though it is configured to run, as cell type annotation isn\'t.',
+        split_skip_message_template='No neighborhood analysis results from count correction methods {methods} will be generated even though they are configured to run, as cell type annotation using RCTD isn\'t.',
     )
-
-    annotations_by_conditions: dict[str, list[str]] = get_dict_value(
-        config,
-        cc.WILDCARDS_NAME,
-        cc.WILDCARDS_CELL_TYPE_ANNOTATION_NAME,
-    )
-
-    samples_annotations: list[tuple[str, str]] = cross_values_by_key(
-        samples_by_conditions,
-        annotations_by_conditions,
-    )
-
-    # Results from Ovrlpy, if it is specified.
-    if "ovrlpy" in COUNT_CORRECTION_ID:
-        ret.extend(
-            [
-                os.path.join(
-                    prefix,
-                    i,
-                    j[0],
-                    "ovrlpy",
-                    f'signal_integrity_threshold={get_dict_value(
-                        config,
-                        "count_correction",
-                        "ovrlpy",
-                        "signal_integrity_threshold",
-                    )}',
-                    k,
-                    j[1],
-                    m,
-                )
-                for i in SEGMENTATION_ID
-                for j in samples_annotations
-                for k in NORMALISATION_ID
-                for m in filenames
-            ]
-        )
-
-    # Results from `resolvi_unsupervised`, if it is specified.
-    if "resolvi_unsupervised" in COUNT_CORRECTION_ID:
-        ret.extend(
-            [
-                os.path.join(
-                    prefix,
-                    i,
-                    j[0],
-                    "resolvi_unsupervised",
-                    f'mixture_k={get_dict_value(
-                        config,
-                        "count_correction",
-                        "resolvi",
-                        "train",
-                        "mixture_k",
-                    )}',
-                    f'num_samples={get_dict_value(
-                        config,
-                        "count_correction",
-                        "resolvi",
-                        "predict",
-                        "num_samples",
-                    )}',
-                    k,
-                    j[1],
-                    m,
-                )
-                for i in SEGMENTATION_ID
-                for j in samples_annotations
-                for k in NORMALISATION_ID
-                for m in filenames
-            ]
-        )
-
-    # Results from `resolvi_supervised`, if it is specified, and cell tyep annotation is configured to run.
-    if "resolvi_supervised" in COUNT_CORRECTION_ID:
-        ret.extend(
-            [
-                os.path.join(
-                    prefix,
-                    i,
-                    j[0],
-                    k,
-                    j[1],
-                    "resolvi_supervised",
-                    f'mixture_k={get_dict_value(
-                        config,
-                        "count_correction",
-                        "resolvi",
-                        "train",
-                        "mixture_k",
-                    )}',
-                    f'num_samples={get_dict_value(
-                        config,
-                        "count_correction",
-                        "resolvi",
-                        "predict",
-                        "num_samples",
-                    )}',
-                    k,
-                    j[1],
-                    l,
-                )
-                for i in SEGMENTATION_ID
-                for j in samples_annotations
-                for k in NORMALISATION_ID
-                for l in filenames
-            ]
-        )
-
-    # Results from `split_*`, if they are specified.
-    split_methods: list[str] = [
-        i
-        for i in COUNT_CORRECTION_ID
-        if re.match(
-            r"^split_.+$",
-            i,
-            flags=re.IGNORECASE,
-        ) is not None
-    ]
-
-    if len(split_methods) > 0:
-        if "split_fully_purified" not in split_methods:
-            raise RuntimeError("Error! If any method from 'split_*' is specified, then 'split_fully_purified' must be specified as well.")
-
-        if any(
-            False if re.match(
-                r".+/rctd_.+",
-                i,
-                flags=re.IGNORECASE,
-            ) is None else True
-            for i in ANNOTATION_ID
-        ):
-            annotations_by_conditions_split: dict[str, list[str]] = {
-                cond: [
-                    i
-                    for i in anno
-                    if re.match(
-                        r".+/rctd_.+",
-                        i,
-                        flags=re.IGNORECASE,
-                    ) is not None
-                ]
-                for cond, anno in get_dict_value(
-                    config,
-                    cc.WILDCARDS_NAME,
-                    cc.WILDCARDS_CELL_TYPE_ANNOTATION_NAME,
-                ).items()
-            }
-
-            samples_annotations_split: list[tuple[str, str]] = cross_values_by_key(
-                samples_by_conditions,
-                annotations_by_conditions_split,
-            )
-
-            ret.extend(
-                [
-                    os.path.join(
-                        prefix,
-                        i,
-                        j[0],
-                        k,
-                        j[1],
-                        l,
-                        k,
-                        j[1],
-                        m,
-                    )
-                    for i in SEGMENTATION_ID
-                    for j in samples_annotations_split
-                    for k in NORMALISATION_ID
-                    for l in split_methods
-                    for m in filenames
-                ]
-            )
-        else:
-            print(
-                f'No neighborhood analysis results from count correction methods {",".join(split_methods)} will be generated even though they are configured to run, as cell type annotation using RCTD isn\'t.',
-            )
-
-    return ret
 
 
 def get_output4post_count_correction_marker_genes(

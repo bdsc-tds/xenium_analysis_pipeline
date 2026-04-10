@@ -65,7 +65,7 @@ rule runStandardDimRedClust:
     script:
         "../../scripts/_standard_seurat_analysis/standard_dimred_clust.R"
 
-use rule runStandardDimRedClust as runPostCountCorrectionBySplitStandardDimRedClust with:
+use rule runStandardDimRedClust as runPostCountCorrectionStandardDimRedClust with:
     input:
         f'{config["output_path"]}/post_count_correction_std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/normalised_counts/normalised_seurat.rds'
     output:
@@ -76,7 +76,7 @@ use rule runStandardDimRedClust as runPostCountCorrectionBySplitStandardDimRedCl
     log:
         f'{config["output_path"]}/post_count_correction_std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/logs/runPostCountCorrectionBySplitStandardDimRedClust.log'
     wildcard_constraints:
-        count_correction_id=r"split.+"
+        count_correction_id=r"(split|semi_basis_).+"
 
 use rule runStandardDimRedClust as runPostCountCorrectionByOvrlpyStandardDimRedClust with:
     input:

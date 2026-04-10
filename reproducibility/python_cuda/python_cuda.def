@@ -39,6 +39,7 @@ Stage: main
 %environment
     export PATH=/opt/conda/bin:/opt/conda/condabin:$PATH
     export MAMBA_ROOT_PREFIX=/opt/conda
+    export CONDA_OVERRIDE_CUDA=12.1
     export DEBIAN_FRONTEND=noninteractive
     export TZ="Europe/Zurich"
     # rctd-py likelihood tables baked into the image (compute nodes have no internet)
@@ -76,6 +77,8 @@ Stage: main
 # Configure tzdata to prevent asking for input
     export PATH=/opt/conda/bin:/opt/conda/condabin:$PATH
     export MAMBA_ROOT_PREFIX=/opt/conda
+    # Ensure conda/mamba can resolve CUDA virtual packages during container build.
+    export CONDA_OVERRIDE_CUDA=12.1
     export DEBIAN_FRONTEND=noninteractive
     export TZ="Europe/Zurich"
 
@@ -97,6 +100,8 @@ Stage: main
     git checkout ${SEGGER_VERSION}
     
     mamba run -n segger_cuda pip install -e "."
+
+    cd /
 
 # Create a new environment: general_cuda
     mamba env create -q -y -f /opt/_env/general_cuda.yml

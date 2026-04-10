@@ -51,13 +51,14 @@ include: '_segmentation/10x.smk'
 include: '_segmentation/baysor.smk'
 include: '_segmentation/proseg.smk'
 include: '_segmentation/segger.smk'
+include: '_segmentation/basis.smk'
 
 
 #######################################
 #                Rules                #
 #######################################
 
-rule zipNormalisedAuxiliary10xFiles:
+rule zipNormalisedAuxiliary10xFilesFromSegmentation:
     input:
         f'{config["output_path"]}/segmentation/{{compact_segmentation_id}}/{{sample_id}}/normalised_results'
     output:

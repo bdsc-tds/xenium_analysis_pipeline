@@ -1,0 +1,82 @@
+BootStrap: docker
+From: condaforge/mambaforge:24.7.1-2
+Stage: conda
+
+BootStrap: docker
+From: mambaorg/micromamba:noble
+Stage: mamba
+
+%files from conda
+    /opt/conda /pkgs/conda
+
+%post
+    cd /opt
+
+# Put conda binaries to the right directory.
+    rm -rf conda
+    mv /pkgs/conda .
+    rm -rf /pkgs
+
+    cd /
+
+BootStrap: docker
+From: nvidia/cuda:12.6.0-runtime-ubuntu22.04
+Stage: main
+
+%setup
+    mkdir -p ${SINGULARITY_ROOTFS}/opt/_env
+
+%files from mamba
+    /opt/conda /opt
+    /usr/local/bin/_*.sh /usr/local/bin
+    /bin/micromamba /bin
+
+%files
+    basis_cuda.yml /opt/_env
+    BATS /opt/BATS # TODO
+
+%environment
+    export PATH=/opt/conda/bin:/opt/conda/condabin:$PATH
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    export CONDA_OVERRIDE_CUDA=12.6
+    export DEBIAN_FRONTEND=noninteractive
+    export TZ="Europe/Zurich"
+
+%post
+# Set up build time environment variables, such as versions
+    # export SCVI_REPO=https://github.com/scverse/scvi-tools
+    # export SCVI_VERSION=c3926eb7a0b83e869d17b5b05fe247aa9bc36019
+
+# DNS
+    # echo "nameserver 8.8.8.8" >> /etc/resolv.conf
+    sed -i 's/ch.archive.ubuntu.com/en.archive.ubuntu.com/g' /etc/apt/sources.list
+
+# Force ipv4
+    echo 'Acquire::ForceIPv4 "true";' | tee /etc/apt/apt.conf.d/99force-ipv4
+
+# Set locale 
+    apt-get update
+    apt-get install -y locales gnupg-agent
+    sed -i '/^#.* en_.*.UTF-8 /s/^#//' /etc/locale.gen
+    locale-gen
+
+# Install essential packages
+    apt-get install -y --no-install-recommends software-properties-common dirmngr ca-certificates lsb-release build-essential
+
+# Configure tzdata to prevent asking for input
+    export PATH=/opt/conda/bin:/opt/conda/condabin:$PATH
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    # Ensure conda/mamba can resolve CUDA virtual packages during container build.
+    export CONDA_OVERRIDE_CUDA=12.6
+    export DEBIAN_FRONTEND=noninteractive
+    export TZ="Europe/Zurich"
+
+# Install system packages
+    apt-get install -y git vim cmake wget curl
+
+# Create a new environment: basis_cuda
+    mamba env create -q -y -f /opt/_env/basis_cuda.yml
+
+    # TODO
+    cd /opt/BATS
+    mamba run -n basis_cuda pip install "."

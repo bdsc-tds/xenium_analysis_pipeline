@@ -167,7 +167,7 @@ def get_params4runResolvi(wildcards, for_training: bool) -> dict[str, Any]:
         ret["max_epochs"] = get_dict_value(
             config,
             "count_correction",
-            wildcards.count_correction_id,
+            wildcards.compact_count_correction_id,
             "train",
             "max_epochs",
             replace_none=50,
@@ -176,7 +176,7 @@ def get_params4runResolvi(wildcards, for_training: bool) -> dict[str, Any]:
         ret["mixture_k"] = get_dict_value(
             config,
             "count_correction",
-            wildcards.count_correction_id,
+            wildcards.compact_count_correction_id,
             "train",
             "mixture_k",
             replace_none=50,
@@ -185,7 +185,7 @@ def get_params4runResolvi(wildcards, for_training: bool) -> dict[str, Any]:
         ret['num_samples'] = get_dict_value(
             config,
             "count_correction",
-            wildcards.count_correction_id,
+            wildcards.compact_count_correction_id,
             "predict",
             "num_samples",
             replace_none=30,
@@ -194,7 +194,7 @@ def get_params4runResolvi(wildcards, for_training: bool) -> dict[str, Any]:
         ret["batch_size"] = get_dict_value(
             config,
             "count_correction",
-            wildcards.count_correction_id,
+            wildcards.compact_count_correction_id,
             "predict",
             "batch_size",
             replace_none=1000,

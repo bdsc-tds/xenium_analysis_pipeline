@@ -6,6 +6,7 @@ containers:
   10x:
   baysor:
   proseg:
+  basis:
 
 experiments: experiments.yml
 
@@ -22,6 +23,8 @@ segmentation:
   methods:
     - 10x_mm
     - 10x
+    - basis_expected
+    - basis_mode
     - baysor
     - proseg_expected
     - proseg_mode
@@ -44,6 +47,22 @@ segmentation:
     localcores: 16
     localmem: 64
     _other_options:
+
+  basis:
+    load_from: 10x_5um
+    num_iter: 10000
+    burn_in: 0.5
+    thin: 50
+    num_clusters: 10
+    _config: "workflow/configs/basis_xenium.toml"
+    _threads: 4
+    _memory: 150
+
+    expected:
+      use_mapping: True
+
+    mode:
+      use_mapping: True
 
   baysor:
     _config: "workflow/configs/baysor_xenium.toml"
@@ -211,9 +230,27 @@ count_correction:
     - split_fully_purified
     - split_spot_class_balanced
     - split_score_balanced
+    - semi_basis_expected
+    - semi_basis_mode
     - ovrlpy
     - resolvi_unsupervised
     - resolvi_supervised
+  
+  semi_basis:
+    load_from: 10x_5um
+    annotation_from: rctd_class_aware
+    num_iter: 2000
+    burn_in: 0.5
+    thin: 10
+    _config: "workflow/configs/basis_xenium.toml"
+    _threads: 4
+    _memory: 150
+
+    expected:
+      use_mapping: True
+
+    mode:
+      use_mapping: True
 
   ovrlpy:
     signal_integrity_threshold: 0.5

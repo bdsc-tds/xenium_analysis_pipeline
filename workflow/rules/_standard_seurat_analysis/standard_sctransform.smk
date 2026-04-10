@@ -32,7 +32,7 @@ rule runStandardScTransform:
     script:
         "../../scripts/_standard_seurat_analysis/standard_sctransform.R"
 
-use rule runStandardScTransform as runPostCountCorrectionBySplitStandardScTransform with:
+use rule runStandardScTransform as runPostCountCorrectionStandardScTransform with:
     input:
         f'{config["output_path"]}/post_count_correction_std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/sctransform/{{annotation_id}}/{{count_correction_id}}/standard_qc/qced_seurat.rds'
     output:
@@ -43,7 +43,7 @@ use rule runStandardScTransform as runPostCountCorrectionBySplitStandardScTransf
     log:
         f'{config["output_path"]}/post_count_correction_std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/sctransform/{{annotation_id}}/{{count_correction_id}}/sctransform/logs/runPostCountCorrectionBySplitStandardScTransform.log'
     wildcard_constraints:
-        count_correction_id=r"split.+"
+        count_correction_id=r"(split|semi_basis_).+"
 
 use rule runStandardScTransform as runPostCountCorrectionByOvrlpyStandardScTransform with:
     input:

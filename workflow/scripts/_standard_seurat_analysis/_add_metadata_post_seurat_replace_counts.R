@@ -14,7 +14,8 @@ xe@misc$sample_metadata <- list(
   annotation_method = snakemake@params[["annotation_method"]],
   annotation_level = snakemake@params[["annotation_level"]],
   annotation_mode = snakemake@params[["annotation_mode"]],
-  count_correction_id = snakemake@params[["count_correction_id"]]
+  count_correction_id = snakemake@params[["count_correction_id"]],
+  count_correction_method = snakemake@params[["count_correction_method"]]
 )
 
 xe <- AddMetaData(xe, xe@misc$sample_metadata)

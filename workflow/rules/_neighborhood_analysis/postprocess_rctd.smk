@@ -22,7 +22,7 @@ rule runPostprocessRCTD:
     script:
         "../../scripts/_neighborhood_analysis/postprocess_rctd.R"
 
-use rule runPostprocessRCTD as runPostCountCorrectionBySplitPostprocessRCTD with:
+use rule runPostprocessRCTD as runPostCountCorrectionPostprocessRCTD with:
     input:
         rctd_result=f'{config["output_path"]}/post_count_correction_cell_type_annotation/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/{{annotation_id}}/output.rds'
     output:
@@ -31,7 +31,7 @@ use rule runPostprocessRCTD as runPostCountCorrectionBySplitPostprocessRCTD with
     log:
         f'{config["output_path"]}/post_count_correction_cell_type_annotation/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/{{annotation_id}}/logs/runPostCountCorrectionBySplitPostprocessRCTD.log'
     wildcard_constraints:
-        count_correction_id=r"split.+",
+        count_correction_id=r"(split|semi_basis_).+",
         annotation_id=r".+/rctd_.+"
 
 use rule runPostprocessRCTD as runPostCountCorrectionByOvrlpyPostprocessRCTD with:

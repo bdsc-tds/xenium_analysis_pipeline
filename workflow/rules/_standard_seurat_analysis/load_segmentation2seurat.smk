@@ -2,10 +2,24 @@
 #              Functions              #
 #######################################
 
-def get_input2_or_params4loadSegmentation2Seurat(wildcards, for_input: bool = True) -> str:
-    seg_method: str = "proseg" if wildcards.segmentation_id.startswith("proseg") else wildcards.segmentation_id
+def get_compact_seg_id4basis(name: str) -> str:
+    return "_".join(
+        re.split(
+            "_",
+            name,
+        )[:-1]
+    )
 
-    ret = f'{config["output_path"]}/segmentation/{seg_method}/{wildcards.sample_id}/normalised_results'
+def get_compact_seg_id(name: str) -> str:
+    if name.startswith("proseg"):
+        return "proseg"
+    elif name.startswith("basis") or name.startswith("semi_basis"):
+        return get_compact_seg_id4basis(name)
+    else:
+        return name
+
+def get_input2_or_params4loadSegmentation2Seurat(wildcards, for_input: bool = True) -> str:
+    ret = f'{config["output_path"]}/segmentation/{get_compact_seg_id(wildcards.segmentation_id)}/{wildcards.sample_id}/normalised_results'
 
     if for_input:
         return ret
@@ -18,33 +32,77 @@ def get_input2_or_params4loadSegmentation2Seurat(wildcards, for_input: bool = Tr
         check_exist=False,
     )
 
-def get_mapped_cell_ids(
-    sample_id: str,
-    segmentation_id: str,
-    normalised_path: str,
+def get_normalised_dir4seg(
+    query_id: str,
+    **kwargs,
+) -> str:
+    if query_id.startswith("proseg"):
+        return checkpoints.normaliseProseg.get(**kwargs).output[0]
+    elif query_id.startswith("basis"):
+        return checkpoints.normaliseBasis.get(**kwargs).output[0]
+    else:
+        raise RuntimeError(f"Error! Unimplemented branch for segmentation method: {query_id}")
+
+def is_xr_ge_4(
+    func: Callable,
+    **kwargs,
 ) -> tuple[bool, str]:
-    is_xr_v4: bool = validate_xr_version(
-        sample_id,
-        True,
-        "0",
-        lambda x: x >= 4,
+    file_dir: str = func(**kwargs)
+
+    file_path: str = normalise_path(
+        file_dir,
+        candidate_paths=("outs",),
+        pat_anchor_file="experiment.xenium",
+        pat_flags=re.IGNORECASE,
+        return_dir=False,
+        check_exist=False,
+    )
+
+    with open(
+        file_path,
+        "r",
+        encoding="utf-8",
+    ) as fh:
+        vs: str = re.match(
+            r"^xenium-([\d.]+)$",
+            json.load(fh)["xenium_ranger"]["version"],
+            flags=re.IGNORECASE,
+        ).group(1)
+
+        is_xr_v4: bool = True if int(vs.split(
+            ".",
+        )[0]) >= 4 else False
+
+    return is_xr_v4, file_dir
+
+def get_mapped_cell_ids(
+    func: Callable,
+    fall_back: str,
+    **kwargs,
+) -> tuple[bool, str]:
+    is_xr_v4, file_dir = is_xr_ge_4(
+        func,
+        **kwargs,
     )
 
     if is_xr_v4:
         ret:str = normalise_path(
-            normalised_path,
-            candidate_paths=(".",),
+            file_dir,
+            candidate_paths=("outs",),
             pat_anchor_file="cell_id_map.csv.gz",
             pat_flags=re.IGNORECASE,
             return_dir=False,
             check_exist=False,
         )
     else:
-        ret = f'{config["output_path"]}/segmentation/{segmentation_id}/{sample_id}/mapped_cell_ids/mapped_cell_ids.parquet'
-    
+        ret = fall_back
+
     return is_xr_v4, ret
 
-def get_input2_or_params4loadProseg2Seurat(wildcards, for_input: bool = True) -> dict[str, str]:
+def get_input2_or_params4loadProseg2Seurat(
+    wildcards,
+    for_input: bool = True,
+) -> dict[str, str]:
     ret: dict[str, str] = {
         "cell_metadata": f'{config["output_path"]}/segmentation/proseg/{wildcards.sample_id}/raw_results/cell-metadata.csv.gz',
         "expected_counts": f'{config["output_path"]}/segmentation/proseg/{wildcards.sample_id}/raw_results/expected-counts.csv.gz',
@@ -54,10 +112,17 @@ def get_input2_or_params4loadProseg2Seurat(wildcards, for_input: bool = True) ->
         ),
     }
 
+    def _get_normalised_dir4seg(**kwargs):
+        return get_normalised_dir4seg(
+            "proseg",
+            **kwargs,
+        )
+
     is_xr_v4, path2mapping = get_mapped_cell_ids(
-        wildcards.sample_id,
-        "proseg",
-        ret["dir"],
+        _get_normalised_dir4seg,
+        f'{config["output_path"]}/segmentation/proseg/{wildcards.sample_id}/mapped_cell_ids/mapped_cell_ids.parquet',
+        compact_segmentation_id="proseg",
+        sample_id=wildcards.sample_id,
     )
 
     if not (is_xr_v4 and for_input):
@@ -65,10 +130,13 @@ def get_input2_or_params4loadProseg2Seurat(wildcards, for_input: bool = True) ->
 
     return ret
 
-def use_mode_counts4loadProseg2Seurat(wildcards) -> bool:
+def use_mode_counts4load2Seurat(
+    query_id: str,
+    pat: str = r"^proseg_(\w+)",
+) -> bool:
     matched = re.match(
-        r"^proseg_(\w+)",
-        wildcards.segmentation_id,
+        pat,
+        query_id,
         flags=re.IGNORECASE,
     )
     assert matched is not None
@@ -78,42 +146,91 @@ def use_mode_counts4loadProseg2Seurat(wildcards) -> bool:
     elif matched.group(1) == "expected":
         return False
 
-    raise RunError(f"Error! Invalid segmentation method: {matched.group(1)}")
+    raise RunError(f"Error! Invalid segmentation method: {matched.group(0)}")
 
-def get_mapping_param4loadProseg2Seurat(wildcards) -> bool:
-    use_mode_counts: bool = use_mode_counts4loadProseg2Seurat(wildcards)
+def get_mapping_param4load2Seurat_seg(
+    wildcards,
+    pat: str,
+) -> bool:
+    use_mode_counts: bool = use_mode_counts4load2Seurat(
+        wildcards.segmentation_id,
+        pat=pat,
+    )
+
+    seg_method: str = get_compact_seg_id(wildcards.segmentation_id)
 
     return get_dict_value(
         config,
         "segmentation",
-        "proseg",
+        seg_method,
         "mode" if use_mode_counts else "expected",
         "use_mapping",
     )
 
-def get_imported_cell_id4mapping(wildcards) -> str:
-    seg_method: str = "proseg" if wildcards.segmentation_id.startswith("proseg") else wildcards.segmentation_id
-
-    is_xr_v4: bool = validate_xr_version(
-        wildcards.sample_id,
-        True,
-        "0",
-        lambda x: x >= 4,
+def is_xr_v4_seg(
+    segmentation_id: str,
+    sample_id: str,
+) -> bool:
+    seg_id: str = get_compact_seg_id(
+        segmentation_id,
     )
 
-    return "imported_cell_id" if is_xr_v4 else "imported_cell_id"
+    def _get_normalised_dir4seg(**kwargs):
+        return get_normalised_dir4seg(
+            seg_id,
+            **kwargs,
+        )
+    
+    return is_xr_ge_4(
+        _get_normalised_dir4seg,
+        compact_segmentation_id=seg_id,
+        sample_id=sample_id,
+    )[0]
 
-def get_xenium_cell_id4mapping(wildcards) -> str:
-    seg_method: str = "proseg" if wildcards.segmentation_id.startswith("proseg") else wildcards.segmentation_id
-
-    is_xr_v4: bool = validate_xr_version(
+def get_imported_cell_id4mapping_seg(wildcards) -> str:
+    return "imported_cell_id" if is_xr_v4_seg(
+        wildcards.segmentation_id,
         wildcards.sample_id,
-        True,
-        "0",
-        lambda x: x >= 4,
+    ) else "imported_cell_id"
+
+def get_xenium_cell_id4mapping_seg(wildcards) -> str:
+    return "xenium_ranger_new_cell_id" if is_xr_v4_seg(
+        wildcards.segmentation_id,
+        wildcards.sample_id,
+    ) else "xr_cell_id"
+
+def get_input2_or_params4loadBasis2Seurat(
+    wildcards,
+    for_input: bool = True,
+) -> dict[str, str]:
+    seg_id: str = get_compact_seg_id4basis(wildcards.segmentation_id)
+
+    ret: dict[str, str] = {
+        "cell_metadata": f'{config["output_path"]}/segmentation/{seg_id}/{wildcards.sample_id}/processed_results/basis_cells.parquet',
+        "expected_counts": f'{config["output_path"]}/segmentation/{seg_id}/{wildcards.sample_id}/processed_results/expected_counts.parquet',
+        "dir": get_input2_or_params4loadSegmentation2Seurat(
+            wildcards,
+            for_input=for_input,
+        ),
+    }
+
+    def _get_normalised_dir4seg(**kwargs):
+        return get_normalised_dir4seg(
+            seg_id,
+            **kwargs,
+        )
+
+    is_xr_v4, path2mapping = get_mapped_cell_ids(
+        _get_normalised_dir4seg,
+        f'{config["output_path"]}/segmentation/{seg_id}/{wildcards.sample_id}/mapped_cell_ids/mapped_cell_ids.parquet',
+        compact_segmentation_id=seg_id,
+        sample_id=wildcards.sample_id,
     )
 
-    return "xenium_ranger_new_cell_id" if is_xr_v4 else "xr_cell_id"
+    if not (is_xr_v4 and for_input):
+        ret["mapping"] = path2mapping
+
+    return ret
 
 
 #######################################
@@ -159,7 +276,7 @@ rule loadSegmentation2Seurat:
     container:
         config["containers"]["r"]
     wildcard_constraints:
-        segmentation_id=r"(?!proseg).*"
+        segmentation_id=r"(?!proseg|basis).*"
     resources:
         mem_mb=lambda wildcards, attempt: min(attempt**2 * 2048, 512000)
     script:
@@ -200,10 +317,16 @@ rule loadProseg2Seurat:
             0,
             sep_in="_",
         )[0],
-        xr_cell_id_col_name=get_xenium_cell_id4mapping,
-        proseg_cell_id_col_name=get_imported_cell_id4mapping,
-        use_mode_counts=use_mode_counts4loadProseg2Seurat,
-        use_mapping=get_mapping_param4loadProseg2Seurat
+        xr_cell_id_col_name=get_xenium_cell_id4mapping_seg,
+        imported_cell_id_col_name=get_imported_cell_id4mapping_seg,
+        use_mode_counts=lambda wildcards: use_mode_counts4load2Seurat(
+            wildcards.segmentation_id,
+            pat=r"^proseg_(\w+)",
+        ),
+        use_mapping=lambda wildcards: get_mapping_param4load2Seurat_seg(
+            wildcards,
+            pat=r"^proseg_(\w+)",
+        )
     log:
         f'{config["output_path"]}/std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/logs/loadProseg2Seurat.log'
     container:
@@ -214,3 +337,57 @@ rule loadProseg2Seurat:
         mem_mb=lambda wildcards, attempt: min(attempt**2 * 4096, 1024000)
     script:
         "../../scripts/_standard_seurat_analysis/load_proseg2seurat.R"
+
+rule loadBasis2Seurat:
+    input:
+        unpack(get_input2_or_params4loadBasis2Seurat)
+    output:
+        f'{config["output_path"]}/std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/raw_seurat.rds'
+    params:
+        input_data=lambda wildcards: get_input2_or_params4loadBasis2Seurat(
+            wildcards,
+            for_input=False,
+        ),
+        spatial_dimname=sec.SEURAT_SPATIAL_DIM_NAME,
+        sample_id=lambda wildcards: wildcards.sample_id,
+        segmentation_id=lambda wildcards: wildcards.segmentation_id,
+        control_gene_pat=sec.XENIUM_CONTROL_GENE_PAT,
+        condition=lambda wildcards: extract_layers_from_experiments(
+            wildcards.sample_id,
+            0,
+        )[0],
+        gene_panel=lambda wildcards: extract_layers_from_experiments(
+            wildcards.sample_id,
+            1,
+        )[0],
+        donor=lambda wildcards: extract_layers_from_experiments(
+            wildcards.sample_id,
+            2,
+        )[0],
+        sample=lambda wildcards: extract_layers_from_experiments(
+            wildcards.sample_id,
+            3,
+        )[0],
+        segmentation_method=lambda wildcards: get_compact_seg_id4basis(
+            wildcards.segmentation_id,
+        ),
+        xr_cell_id_col_name=get_xenium_cell_id4mapping_seg,
+        imported_cell_id_col_name=get_imported_cell_id4mapping_seg,
+        use_mode_counts=lambda wildcards: use_mode_counts4load2Seurat(
+            wildcards.segmentation_id,
+            pat=r"^basis_\w*?([^_]+$)",
+        ),
+        use_mapping=lambda wildcards: get_mapping_param4load2Seurat_seg(
+            wildcards,
+            pat=r"^basis_\w*?([^_]+$)",
+        )
+    log:
+        f'{config["output_path"]}/std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/logs/loadBasis2Seurat.log'
+    container:
+        config["containers"]["r"]
+    wildcard_constraints:
+        segmentation_id=r"basis_.+"
+    resources:
+        mem_mb=lambda wildcards, attempt: min(attempt**2 * 4096, 1024000)
+    script:
+        "../../scripts/_standard_seurat_analysis/load_basis2seurat.R"
