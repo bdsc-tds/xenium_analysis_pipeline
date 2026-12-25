@@ -104,7 +104,7 @@ use rule runStandardQC as runPostCountCorrectionBySplitStandardQC with:
     log:
         f'{config["output_path"]}/post_count_correction_std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/logs/runPostCountCorrectionBySplitStandardQC.log'
     wildcard_constraints:
-        count_correction_id=r"split.+"
+        count_correction_id=r"(split|semi_basis).+"
 
 use rule runStandardQC as runPostCountCorrectionByOvrlpyStandardQC with:
     input:

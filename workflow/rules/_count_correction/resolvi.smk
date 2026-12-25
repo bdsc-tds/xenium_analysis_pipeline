@@ -40,7 +40,7 @@ def get_seg_data4input2_or_param4runResolvi(wildcards, for_input: bool = True) -
             r"^proseg_mode$",
             wildcards.segmentation_id,
             flags=re.IGNORECASE,
-        ) is not None else wildcards.segmentation_id
+        ) is not None else get_import_id(wildcards.segmentation_id)
 
         dir_path = os.path.join(
             prefix,

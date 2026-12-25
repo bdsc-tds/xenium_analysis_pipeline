@@ -2,8 +2,12 @@
 #              Functions              #
 #######################################
 
+def get_import_id(name: str) -> str:
+    """Expected and mode counts share one import: `proseg_mode` -> `proseg`, `basis_{version}_mode` -> `basis_{version}`."""
+    return re.sub(r"^(proseg|(semi_)?basis.*)_(expected|mode)$", r"\1", name)
+
 def get_input2_or_params4loadSegmentation2Seurat(wildcards, for_input: bool = True) -> str:
-    seg_method: str = "proseg" if wildcards.segmentation_id.startswith("proseg") else wildcards.segmentation_id
+    seg_method: str = get_import_id(wildcards.segmentation_id)
 
     ret = f'{config["output_path"]}/segmentation/{seg_method}/{wildcards.sample_id}/normalised_results'
 
@@ -115,6 +119,21 @@ def get_xenium_cell_id4mapping(wildcards) -> str:
 
     return "xenium_ranger_new_cell_id" if is_xr_v4 else "xr_cell_id"
 
+def get_input2loadBasis2Seurat(wildcards) -> dict[str, str]:
+    # For BASIS as segmentation or, with a count_correction_id, semi-supervised BASIS
+    method: str = wildcards.get("count_correction_id", wildcards.segmentation_id)
+    parent: str = f'segmentation/{get_import_id(method)}/{wildcards.sample_id}' if method == wildcards.segmentation_id else \
+        f'count_correction/{wildcards.segmentation_id}/{wildcards.sample_id}/{wildcards.normalisation_id}/{wildcards.annotation_id}/{get_import_id(method)}'
+    run_dir: str = f'{config["output_path"]}/{parent}'
+
+    ret: dict[str, str] = {"normalised": f"{run_dir}/normalised_results"}
+
+    if method.endswith("_expected"):
+        ret["cells"] = f"{run_dir}/processed_results/basis_cells.parquet"
+        ret["expected_counts"] = f"{run_dir}/processed_results/expected_counts.parquet"
+
+    return ret
+
 
 #######################################
 #                Rules                #
@@ -159,7 +178,7 @@ rule loadSegmentation2Seurat:
     container:
         config["containers"]["r"]
     wildcard_constraints:
-        segmentation_id=r"(?!proseg).*"
+        segmentation_id=r"(?!proseg|basis).*"
     resources:
         mem_mb=lambda wildcards, attempt: min(attempt**2 * 2048, 512000)
     script:
@@ -214,3 +233,37 @@ rule loadProseg2Seurat:
         mem_mb=lambda wildcards, attempt: min(attempt**2 * 4096, 1024000)
     script:
         "../../scripts/_standard_seurat_analysis/load_proseg2seurat.R"
+
+rule loadBasis2Seurat:
+    input:
+        unpack(get_input2loadBasis2Seurat)
+    output:
+        f'{config["output_path"]}/std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/raw_seurat.rds'
+    params:
+        spatial_dimname=sec.SEURAT_SPATIAL_DIM_NAME,
+        control_gene_pat=sec.XENIUM_CONTROL_GENE_PAT,
+        sample_id=lambda wildcards: wildcards.sample_id,
+        segmentation_id=lambda wildcards: wildcards.segmentation_id,
+        segmentation_method="basis",
+        condition=lambda wildcards: extract_layers_from_experiments(wildcards.sample_id, 0)[0],
+        gene_panel=lambda wildcards: extract_layers_from_experiments(wildcards.sample_id, 1)[0],
+        donor=lambda wildcards: extract_layers_from_experiments(wildcards.sample_id, 2)[0],
+        sample=lambda wildcards: extract_layers_from_experiments(wildcards.sample_id, 3)[0]
+    log:
+        f'{config["output_path"]}/std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/logs/loadBasis2Seurat.log'
+    container:
+        config["containers"]["r"]
+    wildcard_constraints:
+        segmentation_id=r"basis_\w+"
+    resources:
+        mem_mb=lambda wildcards, attempt: min(attempt**2 * 4096, 1024000)
+    script:
+        "../../scripts/_standard_seurat_analysis/load_basis2seurat.R"
+
+use rule loadBasis2Seurat as loadSemiBasis2Seurat with:
+    output:
+        f'{config["output_path"]}/post_count_correction_std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/raw_seurat.rds'
+    log:
+        f'{config["output_path"]}/post_count_correction_std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/logs/loadSemiBasis2Seurat.log'
+    wildcard_constraints:
+        count_correction_id=r"semi_basis_\w+"

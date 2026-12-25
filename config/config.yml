@@ -6,12 +6,25 @@ containers:
   10x:
   baysor:
   proseg:
+  basis:
 
 experiments: experiments.yml
 
 gpu:
   available: true
   partition_name: "gpu"
+
+  # Optional, for BASIS only (e.g. BASIS on the GPU, everything else on the CPU). Empty: same as above.
+  basis:
+    available:
+    partition_name:
+
+# Optional resources per sample for BASIS: `sample_id: value`, and `_default` for the samples not listed.
+_per_sample:
+  preprocess_memory: # GB
+  segment_memory: # GB
+  runtime: # minutes, segmentation
+  gpu_partition:
 
 reprocess:
   level: 1
@@ -22,6 +35,8 @@ segmentation:
   methods:
     - 10x_mm
     - 10x
+    - basis_expected
+    - basis_mode
     - baysor
     - proseg_expected
     - proseg_mode
@@ -44,6 +59,21 @@ segmentation:
     localcores: 16
     localmem: 64
     _other_options:
+
+  basis:
+    load_from: 10x_5um
+    # Path to one BASIS config file, or several versions as `name: path`.
+    _config: "workflow/configs/basis_xenium.toml"
+    # Optional: these overwrite the values in the BASIS config file.
+    num_iter:
+    burn_in:
+    thin:
+    num_clusters:
+    _cell_type_interval: 1 # redraw the cell types every N iterations
+    _threads: 4 # preprocessing
+    _segment_threads: 1
+    _memory: 150
+    _runtime: 600 # minutes, segmentation
 
   baysor:
     _config: "workflow/configs/baysor_xenium.toml"
@@ -211,9 +241,27 @@ count_correction:
     - split_fully_purified
     - split_spot_class_balanced
     - split_score_balanced
+    - semi_basis_expected
+    - semi_basis_mode
     - ovrlpy
     - resolvi_unsupervised
     - resolvi_supervised
+  
+  semi_basis:
+    load_from: 10x_5um
+    annotation_from: rctd_class_aware
+    use_scores: true # also give BASIS the scores of the annotation, not only the labels
+    # Path to one BASIS config file, or several versions as `name: path`.
+    _config: "workflow/configs/basis_xenium.toml"
+    # Optional: these overwrite the values in the BASIS config file.
+    num_iter:
+    burn_in:
+    thin:
+    _cell_type_interval: 1 # redraw the cell types every N iterations
+    _threads: 4 # preprocessing
+    _segment_threads: 1
+    _memory: 150
+    _runtime: 600 # minutes, segmentation
 
   ovrlpy:
     signal_integrity_threshold: 0.5

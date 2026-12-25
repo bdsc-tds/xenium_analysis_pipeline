@@ -43,7 +43,7 @@ use rule runStandardScTransform as runPostCountCorrectionBySplitStandardScTransf
     log:
         f'{config["output_path"]}/post_count_correction_std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/sctransform/{{annotation_id}}/{{count_correction_id}}/sctransform/logs/runPostCountCorrectionBySplitStandardScTransform.log'
     wildcard_constraints:
-        count_correction_id=r"split.+"
+        count_correction_id=r"(split|semi_basis).+"
 
 use rule runStandardScTransform as runPostCountCorrectionByOvrlpyStandardScTransform with:
     input:

@@ -36,7 +36,7 @@ use rule runSpatialNeighborhoodAnalysis as runPostCountCorrectionBySplitSpatialN
     log:
         f'{config["output_path"]}/post_count_correction_neighborhood_analysis/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/{{annotation_id}}/logs/runPostCountCorrectionBySplitSpatialNeighborhoodAnalysis.log'
     wildcard_constraints:
-        count_correction_id=r"split.+",
+        count_correction_id=r"(split|semi_basis).+",
         annotation_id=r".+/rctd_.+"
 
 use rule runSpatialNeighborhoodAnalysis as runPostCountCorrectionByOvrlpySpatialNeighborhoodAnalysis with:

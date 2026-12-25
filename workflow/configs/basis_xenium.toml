@@ -1,0 +1,105 @@
+# BASIS 0.7.9 settings for Xenium panels of a few hundred genes. The documentation of BASIS explains every key.
+[global]
+threads = 4
+cell_neighbor_method = "polygon"
+
+[preprocess.general]
+input = ""
+output = "preprocess.zarr"
+qc_value = 20
+min_transcripts_per_gene = 200
+max_low_qv_gene_fraction = 1.0
+low_qv_cutoff = 20
+nucleusless_cells = "shrunk"
+nucleusless_area_ratio = "median"
+dim = 2
+record_controls = true
+model_controls = false
+pool_controls = false
+dist_dtype = "float32"
+verbose = 2
+
+[preprocess.cell_cell_nbrs]
+build_cell_potts = false
+cell_potts_k = 1
+cell_potts_max_dist = 20
+
+[preprocess.ts_cell_nbrs]
+cell_radius = 15
+
+[preprocess.ts_ts_nbrs]
+neighborhood_type = "same_gene"
+max_gene_dist = 5
+return_fixed_k = 3
+
+[segment.general]
+seed = 1
+transcript_sampler = "mh"
+n_iters = 5000
+burnin_frac = 0.5
+thin = 10
+verbose = 1
+fully_deterministic = false
+initialization = "5um"
+nuclear_init = "auto"
+stream_transcripts = false
+output = "seg.zarr"
+
+[segment.distance_prior]
+prob_transcript_to_same_celltype = 1
+init_distance_omegas = ""
+distance_omegas_update = true
+distance_prior_shape = "gene"
+truncate_distance_omegas = true
+distance_position_density = true
+distance_omega_median = 0.25
+distance_omega_log_sd = 2.0
+distance_alpha = 1.0
+distance_beta = 1.0
+distance_u = true
+distance_u_update = false
+distance_radius_exponent = 0.0
+
+[segment.sf]
+initial_transcript_assignments = "closest"
+transcript_reassign_frac = 0.0
+size_factors = "area"
+size_factor_area_exponent = 1.0
+size_factor_pseudocount = 0.0
+update_size_factors = true
+
+[segment.cell_types]
+label_switching = true
+celltype_zero_split = true
+initial_cell_types = "auto"
+cell_type_reassign_frac = 0.0
+fix_cell_types = false
+cell_labels = ""
+num_clusters = 10
+cell_id_col = "cell_id"
+label_col = "first_type"
+scores_file = ""
+min_score_threshold = 0.35
+min_cells_per_type = 100
+fix_top_npct_cells = 10
+filter_cells = ["Unknown"]
+dirichlet_alpha = 1.0
+
+[segment.hyperparams]
+potts_beta_gene_specific = 0.25
+potts_beta_celltype = 0.0
+sigma_mu = 0.1
+sigma_theta = 0.1
+theta_shape = "gene"
+mu_0 = 0.0
+tau_0 = 1.0
+alpha_0 = 2.0
+beta_0 = 1.0
+update_hyperparameters = true
+
+[segment.background]
+background = true
+background_model = "density"
+background_scale = 1.0
+background_prior_share = 0.1
+background_proposal_prob = 0.1

@@ -83,3 +83,12 @@ def get_size(
                 total_size += os.path.getsize(fp)
 
     return total_size
+
+
+def get_per_sample_resource(wildcards: Any, kind: str, fallback: Any) -> Any:
+    """Value of this sample in ``config["_per_sample"][kind]`` (a map ``sample_id: value``, ``_default`` for
+    samples that are not listed), else ``fallback``. ``--set-resources`` of Snakemake cannot depend on the sample.
+    """
+    values: dict[str, Any] = (config.get("_per_sample") or {}).get(kind) or {}
+
+    return values.get(wildcards.sample_id, values.get("_default", fallback))

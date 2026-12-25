@@ -73,7 +73,7 @@ def get_donor4runReferenceBasedRCTDPy(wildcards) -> str:
 
 def is_int_counts4runReferenceBasedRCTDPy(wildcards) -> bool:
     # Same rule as is_int_counts4runReferenceBasedRCTD for the base (non count-corrected) query
-    return re.match("proseg_expected", wildcards.segmentation_id, flags=re.IGNORECASE) is None
+    return re.match(r"proseg_expected|basis_\w*expected", wildcards.segmentation_id, flags=re.IGNORECASE) is None
 
 
 # Only the configured .rds references can be converted
@@ -273,7 +273,7 @@ def _rctd_py_output_files(out_dir: str) -> dict[str, str]:
         "out_sm": f"{out_dir}/output/score_mat.parquet",
     }
 
-# Split
+# Split and semi-supervised BASIS
 _RCTD_PY_SPLIT_DIR: str = f'{config["output_path"]}/post_count_correction_cell_type_annotation/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/{{annotation_id}}'
 
 use rule exportQuery4runReferenceBasedRCTDPy as exportQuery4runPostCountCorrectionBySplitReferenceBasedRCTDPy with:
@@ -284,7 +284,7 @@ use rule exportQuery4runReferenceBasedRCTDPy as exportQuery4runPostCountCorrecti
     log:
         f"{_RCTD_PY_SPLIT_DIR}/logs/exportQuery4runPostCountCorrectionBySplitReferenceBasedRCTDPy.log"
     wildcard_constraints:
-        count_correction_id=r"split.+",
+        count_correction_id=r"(split|semi_basis).+",
         annotation_id=r"reference_based/.+/rctd_.+"
 
 use rule runReferenceBasedRCTDPy as runPostCountCorrectionBySplitReferenceBasedRCTDPy with:
@@ -298,7 +298,7 @@ use rule runReferenceBasedRCTDPy as runPostCountCorrectionBySplitReferenceBasedR
     log:
         f"{_RCTD_PY_SPLIT_DIR}/logs/runPostCountCorrectionBySplitReferenceBasedRCTDPy.log"
     wildcard_constraints:
-        count_correction_id=r"split.+",
+        count_correction_id=r"(split|semi_basis).+",
         annotation_id=r"reference_based/.+/rctd_.+"
 
 use rule assembleReferenceBasedRCTDPy as assemblePostCountCorrectionBySplitReferenceBasedRCTDPy with:
@@ -313,7 +313,7 @@ use rule assembleReferenceBasedRCTDPy as assemblePostCountCorrectionBySplitRefer
     log:
         f"{_RCTD_PY_SPLIT_DIR}/logs/assemblePostCountCorrectionBySplitReferenceBasedRCTDPy.log"
     wildcard_constraints:
-        count_correction_id=r"split.+",
+        count_correction_id=r"(split|semi_basis).+",
         annotation_id=r"reference_based/.+/rctd_.+"
 
 # Ovrlpy

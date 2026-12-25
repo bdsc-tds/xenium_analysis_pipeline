@@ -395,6 +395,7 @@ def _process_experiments(file_path: str, root_path: str) -> tuple[Any, ...]:
                     cc.EXPERIMENTS_GENE_PANEL_QC_NAME,
                     cc.EXPERIMENTS_GENE_PANEL_TARGET_COUNTS_NAME,
                     cc.EXPERIMENTS_CELL_TYPE_ANNOTATION_NAME,
+                    cc.EXPERIMENTS_CELL_TYPE_ANNOTATION_SEMI_BASIS_LEVELS_NAME,
                 ]
             )
         },
@@ -433,6 +434,7 @@ def _process_experiments(file_path: str, root_path: str) -> tuple[Any, ...]:
                         cc.EXPERIMENTS_GENE_PANEL_QC_NAME,
                         cc.EXPERIMENTS_GENE_PANEL_TARGET_COUNTS_NAME,
                         cc.EXPERIMENTS_CELL_TYPE_ANNOTATION_NAME,
+                        cc.EXPERIMENTS_CELL_TYPE_ANNOTATION_SEMI_BASIS_LEVELS_NAME,
                     ]
                 )
             },
@@ -573,6 +575,7 @@ def _process_experiments(file_path: str, root_path: str) -> tuple[Any, ...]:
                         cc.EXPERIMENTS_GENE_PANEL_EXTRA_STAIN_NAME,
                         cc.EXPERIMENTS_GENE_PANEL_QC_NAME,
                         cc.EXPERIMENTS_GENE_PANEL_TARGET_COUNTS_NAME,
+                        cc.EXPERIMENTS_CELL_TYPE_ANNOTATION_SEMI_BASIS_LEVELS_NAME,
                     ]
                 ),
             },
@@ -584,6 +587,16 @@ def _process_experiments(file_path: str, root_path: str) -> tuple[Any, ...]:
         vals_func=lambda x: _merge_dicts(x, exist_ok=True),
     )
 
+    # Annotation levels given to semi-supervised BASIS, as {condition: {"approach/reference": levels}}
+    semi_basis_levels: dict[str, Any] = {}
+    for cond in [k for k in data if not k.startswith("_")]:
+        for approach, refs in (data[cond].get(cc.EXPERIMENTS_CELL_TYPE_ANNOTATION_NAME) or {}).items():
+            for name, ref in refs.items():
+                levels: list[str] = [i for i in ref.get(cc.EXPERIMENTS_CELL_TYPE_ANNOTATION_SEMI_BASIS_LEVELS_NAME) or [] if i is not None]
+                if not set(levels) <= set(ref.get(cc.EXPERIMENTS_CELL_TYPE_ANNOTATION_LEVELS_NAME) or []):
+                    raise RuntimeError(f"Error! Unknown level in {levels} for semi-supervised BASIS ({cond}, {name}).")
+                semi_basis_levels.setdefault(cond, {})[os.path.join(approach, name)] = levels
+
     return (
         wildcards,
         data[cc.EXPERIMENTS_BASE_PATH_NAME],
@@ -593,7 +606,34 @@ def _process_experiments(file_path: str, root_path: str) -> tuple[Any, ...]:
         gene_panel_qc_thresholds,
         gene_panel_target_counts,
         cell_type_annotation,
+        semi_basis_levels,
     )
+
+
+def _process_basis(
+    opts: dict[str, Any],
+    methods: list[str],
+    name: str,
+) -> tuple[list[str], list[str], dict[str, Any]]:
+    """Expand the methods `{name}_expected` and `{name}_mode` into the BASIS versions in `_config`.
+
+    Args:
+        opts (dict[str, Any]): Options of BASIS (`name` is `basis`) or semi-supervised BASIS (`semi_basis`).
+        methods (list[str]): Methods in the config.
+        name (str): `basis` or `semi_basis`.
+
+    Returns:
+        tuple[list[str], list[str], dict[str, Any]]: Methods, runs (`{name}` for one config file, otherwise
+        `{name}_{version}`; expected and mode counts share a run), and the options of each run.
+    """
+    kinds: list[str] = [m.removeprefix(f"{name}_") for m in methods if m.startswith(f"{name}_")]
+    if len(kinds) == 0:
+        return [], [], {}
+
+    cfg: str | dict[str, str] = opts["_config"]
+    runs: dict[str, Any] = {name: opts} if isinstance(cfg, str) else {f"{name}_{k}": opts | {"_config": v} for k, v in cfg.items()}
+
+    return [f"{r}_{k}" for r in runs for k in kinds], list(runs), runs
 
 
 def _process_segmentation(
@@ -691,7 +731,7 @@ def _process_segmentation(
 
                 for k, v in tmp.items():
                     ret[val][k] = v[idx]
-        else:
+        elif not m.startswith("basis_"):
             methods.append(m)
 
             if m.startswith("proseg"):
@@ -700,7 +740,12 @@ def _process_segmentation(
             else:
                 compact_methods.append(m)
 
-    return methods, compact_methods, ret
+    # BASIS starts from one of the segmentations above
+    _basis = _process_basis(data.get("basis"), data["methods"], "basis")
+    if len(_basis[0]) > 0:
+        assert data["basis"]["load_from"] in ["raw", *compact_methods], f'Error! BASIS starts from {data["basis"]["load_from"]}, which will not be run.'
+
+    return methods + _basis[0], compact_methods + _basis[1], ret | _basis[2]
 
 
 def _process_seurat_norm(methods: str | list[str]) -> list[str]:
@@ -1169,6 +1214,7 @@ def process_config(
             cc.EXPERIMENTS_GENE_PANEL_FILES_NAME: _experiments[3],
             cc.EXPERIMENTS_GENE_PANEL_EXTRA_STAIN_NAME: _experiments[4],
             cc.EXPERIMENTS_GENE_PANEL_QC_NAME: _experiments[5],
+            cc.EXPERIMENTS_CELL_TYPE_ANNOTATION_SEMI_BASIS_LEVELS_NAME: _experiments[8],
         },
     )
 
@@ -1291,18 +1337,34 @@ def process_config(
         value=_count_correction[0],
     )
 
+    # Semi-supervised BASIS; `load_from` and `_config` can be taken from BASIS
+    _methods: list[str] = get_dict_value(data, "count_correction", "methods")
+    _semi_basis_opts: dict[str, Any] = data["count_correction"].get("semi_basis") or {}
+    for k in ("load_from", "_config"):
+        if _semi_basis_opts.get(k) is None:
+            _semi_basis_opts[k] = (data["segmentation"].get("basis") or {}).get(k)
+    _semi_basis = _process_basis(_semi_basis_opts, _methods, "semi_basis")
+    if len(_semi_basis[0]) > 0:
+        assert _semi_basis_opts["load_from"] in _segmentation[1], f'Error! Semi-supervised BASIS starts from {_semi_basis_opts["load_from"]}, which will not be run.'
+        assert _semi_basis_opts["annotation_from"] in [i for i in data["cell_type_annotation"]["reference_based"]["methods"] if i.startswith("rctd")], "Error! Semi-supervised BASIS needs an RCTD annotation (`annotation_from`)."
+    _methods = [m for m in _methods if not m.startswith("semi_basis_")]
+
     set_dict_value(
         data,
         cc.WILDCARDS_NAME,
         cc.WILDCARDS_COUNT_CORRECTION_NAME,
-        value=get_dict_value(
-            data,
-            "count_correction",
-            "methods",
-        ),
+        value=_methods + _semi_basis[0],
     )
 
-    if _count_correction[1] is not None and len(_count_correction[1]) > 0:
+    set_dict_value(
+        data,
+        cc.WILDCARDS_NAME,
+        cc.WILDCARDS_COMPACT_COUNT_CORRECTION_NAME,
+        value=_methods + _semi_basis[1],
+    )
+
+    _count_correction = (_count_correction[0], (_count_correction[1] or {}) | _semi_basis[2])
+    if len(_count_correction[1]) > 0:
         for k, v in _count_correction[1].items():
             set_dict_value(
                 data,

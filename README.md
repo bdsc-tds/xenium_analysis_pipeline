@@ -92,6 +92,17 @@ cd reproducibility/python_cuda
 singularity build --fakeroot --force /path/to/the/built/container python_cuda.def
 ```
 
+#### BASIS
+
+[BASIS](https://github.com/bdsc-tds/BASIS) is installed from a copy of its repository in the build folder. Version 0.7.9 or later is needed for the settings in `workflow/configs/basis_xenium.toml`.
+
+```bash
+# the current working directory is the root of this repo
+cd reproducibility/basis_cuda
+git clone https://github.com/bdsc-tds/BASIS.git
+singularity build --fakeroot --force /path/to/the/built/container basis_cuda.def
+```
+
 ## Configuration
 
 ### Configuration for the workflow

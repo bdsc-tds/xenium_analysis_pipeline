@@ -42,7 +42,7 @@ use rule generateStandardSeuratReport as generatePostCountCorrectionBySplitStand
     log:
         f'{config["output_path"]}/reports/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/logs/generatePostCountCorrectionBySplitStandardSeuratReport.log'
     wildcard_constraints:
-        count_correction_id=r"split.+"
+        count_correction_id=r"(split|semi_basis).+"
 
 use rule generateStandardSeuratReport as generatePostCountCorrectionByOvrlpyStandardSeuratReport with:
     input:

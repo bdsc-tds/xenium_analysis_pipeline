@@ -54,6 +54,16 @@ help()
     exit "$1"
 }
 
+# Singularity runtime environment variables
+SINGULARITY_RUNTIME_ENV="RUST_BACKTRACE=full"
+
+# Set runtime temporary directory for Snakemake and Singularity
+if [[ -n "$SNAKEMAKE_CACHE_DIR" ]]; then
+    export XDG_CACHE_HOME="$SNAKEMAKE_CACHE_DIR"
+
+    SINGULARITY_RUNTIME_ENV="$SINGULARITY_RUNTIME_ENV,XDG_CACHE_HOME=$SNAKEMAKE_CACHE_DIR,NUMBA_CACHE_DIR=$SNAKEMAKE_CACHE_DIR,MPLCONFIGDIR=$SNAKEMAKE_CACHE_DIR"
+fi
+
 # Allowed command line arguments.
 # Note: Using manual parsing instead of getopt for better portability
 
@@ -75,7 +85,7 @@ unset IFS
 
 # Constants.
 SINGULARITY_BIND_OPT="--bind \"$SINGULARITY_BIND\""
-OTHER_OPT=(--rerun-triggers mtime --rerun-incomplete --software-deployment-method conda apptainer --apptainer-args "--nv --no-home --cleanenv --env RUST_BACKTRACE=full $SINGULARITY_BIND_OPT" -kp)
+OTHER_OPT=(--rerun-triggers mtime --rerun-incomplete --software-deployment-method conda apptainer --apptainer-args "--nv --no-home --cleanenv --env $SINGULARITY_RUNTIME_ENV $SINGULARITY_BIND_OPT" -kp)
 
 # Options related to $CONDA_BIN
 if [[ "$CONDA_BIN" = mamba ]]; then
@@ -245,11 +255,6 @@ OUTPUT_PATH=$($CONDA_BIN run $CONDA_OPT "${ENV_NAME_OPT[@]}" python -c "import y
 if [[ -z "$OUTPUT_PATH" ]]; then
     echo "Error: Failed to extract output_path from config/config.yml"
     exit 1
-fi
-
-# Set Snakemake runtime temporary directory
-if [[ -n "$SNAKEMAKE_CACHE_DIR" ]]; then
-    export XDG_CACHE_HOME="$SNAKEMAKE_CACHE_DIR"
 fi
 
 # Draw dag and save to disk.

@@ -35,7 +35,7 @@ use rule runStandardLogNorm as runPostCountCorrectionBySplitStandardLogNorm with
     log:
         f'{config["output_path"]}/post_count_correction_std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/lognorm/{{annotation_id}}/{{count_correction_id}}/lognorm/logs/runPostCountCorrectionBySplitStandardLogNorm.log'
     wildcard_constraints:
-        count_correction_id=r"split.+"
+        count_correction_id=r"(split|semi_basis).+"
 
 use rule runStandardLogNorm as runPostCountCorrectionByOvrlpyStandardLogNorm with:
     input:

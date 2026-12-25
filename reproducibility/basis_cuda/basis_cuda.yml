@@ -1,0 +1,41 @@
+name: basis_cuda
+channels:
+  - conda-forge
+dependencies:
+  - libstdcxx>=15.3.0
+  - python=3.11
+  - cython>=3.2
+  - tbb-devel>=2023.0
+  - pytorch>=2.7
+  - dask-core>2026.0
+  - torchvision
+  - torchaudio
+  - cuda-version
+  - numpy>=2.2
+  - pandas>=2.3
+  - pyarrow>=20.0
+  - scipy>=1.15
+  - scikit-learn>=1.7
+  - matplotlib>=3.10
+  - zarr>=3.1
+  - tqdm
+  - tensorboard
+  - scanpy>=1.11
+  # scanpy 1.11 fails in `sc.pp.neighbors` (Leiden start of unsupervised BASIS) with
+  # pynndescent>=0.7 (returns scipy sparse arrays) and with umap-learn>=0.6.
+  - pynndescent<0.7
+  - umap-learn<0.6
+  - geopandas>=1.1
+  - shapely>=2.1
+  - uv
+  - ipython
+  - tomli
+  - spatialdata-io=0.6
+  - spatialdata>=0.6
+  - python-igraph
+  - igraph
+  - boost
+  - git
+  - pip
+  - pip:
+    - rctd-py>=0.3

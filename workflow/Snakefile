@@ -53,6 +53,7 @@ Explanation of wildcards:
 - normalisation_id: The name of a normalisation method to be used.
 - annotation_id: The name of cell-type annotation to be used in a format "approach/reference_name/method/level/mode". E.g., "reference_based/matched_reference/rctd/Level3/single_cell".
 - count_correction_id: The name of a count correction method to be used after segmentation.
+- compact_count_correction_id: The name of a count correction method to only be used in count correction tasks (`semi_basis_*` without `_expected` or `_mode`).
 - segmentation_id4ovrlpy: The name of segmentation methods to be used in transcripts processing when running Ovrlpy.
 - doublet_id: The name of a doublet finding method to be used.
 - marker_id: The name of a marker gene detection method to be used.
@@ -128,6 +129,11 @@ COUNT_CORRECTION_ID=get_dict_value(
     cc.WILDCARDS_NAME,
     cc.WILDCARDS_COUNT_CORRECTION_NAME,
 )
+COMPACT_COUNT_CORRECTION_ID=get_dict_value(
+    config,
+    cc.WILDCARDS_NAME,
+    cc.WILDCARDS_COMPACT_COUNT_CORRECTION_NAME,
+)
 SEGMENTATION_ID4OVRLPY=get_dict_value(
     config,
     cc.WILDCARDS_NAME,
@@ -157,6 +163,7 @@ wildcard_constraints:
     normalisation_id='|'.join([re.escape(i) for i in NORMALISATION_ID]),
     annotation_id='|'.join([re.escape(i) for i in ANNOTATION_ID]),
     count_correction_id="|".join([re.escape(i) for i in COUNT_CORRECTION_ID]),
+    compact_count_correction_id="|".join([re.escape(i) for i in COMPACT_COUNT_CORRECTION_ID]),
     segmentation_id4ovrlpy="|".join([re.escape(i) for i in SEGMENTATION_ID4OVRLPY]),
     doublet_id="|".join([re.escape(i) for i in DOUBLET_ID]),
     marker_id="|".join([re.escape(i) for i in MARKER_ID]),
@@ -184,6 +191,32 @@ include: 'rules/geo_sub.smk'
 #######################################
 #              Functions              #
 #######################################
+
+def get_output4semi_basis(prefix: str, methods: list[str], pattern: str) -> list[str]:
+    """
+    Outputs of semi-supervised BASIS, which runs for one segmentation, one annotation method and the annotation levels in
+    `_semi_basis_levels`. `pattern` is the path after the method; {n} and {a} stand for normalisation and annotation.
+    """
+    methods = [i for i in methods if i.startswith("semi_basis")]
+    if len(methods) == 0:
+        return []
+
+    opts: dict[str, Any] = config["count_correction"]["semi_basis"]
+    levels: dict[str, Any] = config["experiments"][cc.EXPERIMENTS_CELL_TYPE_ANNOTATION_SEMI_BASIS_LEVELS_NAME]
+
+    def is_input(condition: str, annotation: str) -> bool:
+        approach, reference, method, level = annotation.split("/")[:4]
+        return method == opts["annotation_from"] and level in levels.get(condition, {}).get(f"{approach}/{reference}", [])
+
+    return [
+        os.path.join(prefix, opts["load_from"], s, n, a, m, pattern.format(n=n, a=a))
+        for condition, samples in config["experiments"][cc.EXPERIMENTS_COLLECTIONS_NAME][cc.EXPERIMENTS_COLLECTIONS_CONDITIONS_NAME].items()
+        for s in samples
+        for a in config[cc.WILDCARDS_NAME][cc.WILDCARDS_CELL_TYPE_ANNOTATION_NAME][condition] if is_input(condition, a)
+        for n in NORMALISATION_ID
+        for m in methods
+    ]
+
 
 def get_output4reports(
     run_cell_type_annotation: bool,
@@ -436,6 +469,9 @@ def get_output4reports(
                     print(
                         f'No results from count correction methods {",".join(split_methods)} will be generated even though they are configured to run, as annotation using RCTD isn\'t.',
                     )
+
+    if run_cell_type_annotation and run_count_correction:
+        ret.extend(get_output4semi_basis(prefix, COUNT_CORRECTION_ID, "{n}/standard_seurat_analysis.html"))
 
     return ret
 
@@ -929,6 +965,9 @@ def get_output4count_correction(
                 f'No results from count correction methods {",".join(split_methods)} will be generated even though they are configured to run, as annotation using RCTD isn\'t.',
             )
 
+    if run_cell_type_annotation:
+        ret.extend(get_output4semi_basis(prefix, COMPACT_COUNT_CORRECTION_ID, "normalised_results"))
+
     return ret
 
 
@@ -1128,6 +1167,10 @@ def get_output4post_count_correction_cell_type_annotation(
             print(
                 f'No cell type annotation results from count correction methods {",".join(split_methods)} will be generated even though they are configured to run, as annotation using RCTD isn\'t.',
             )
+
+    if run_cell_type_annotation:
+        for i in filenames:
+            ret.extend(get_output4semi_basis(prefix, COUNT_CORRECTION_ID, f"{{n}}/{{a}}/{i}"))
 
     return ret
 
@@ -1343,6 +1386,9 @@ def get_output4post_count_correction_neighborhood_analysis() -> list[str]:
             print(
                 f'No neighborhood analysis results from count correction methods {",".join(split_methods)} will be generated even though they are configured to run, as cell type annotation using RCTD isn\'t.',
             )
+
+    for i in filenames:
+        ret.extend(get_output4semi_basis(prefix, COUNT_CORRECTION_ID, f"{{n}}/{{a}}/{i}"))
 
     return ret
 
