@@ -86,7 +86,12 @@ segmentation:
     _threads: 16
     _memory: 128
 
-  # Replace the morphology.ome.tif copy in each segmentation output with a symlink to the image in the raw Xenium folder
+    # Files kept after the import: `all`, or `needed` = only the files that later steps read
+    _keep_files: all
+    # With `needed`: more files of outs/ to keep, e.g. transcripts.parquet
+    _keep_extra_files:
+
+  # Replace the copies of the morphology images in each segmentation output with symlinks to the identical original images
   _link_morphology: true
 
   _qc:
@@ -96,6 +101,9 @@ segmentation:
     reference_level:
 
 standard_seurat_analysis:
+  # false: delete the Seurat objects and expression tables once all steps that read them are done
+  _keep_intermediate_files: true
+
   qc:
     min_counts: 10
     min_features: 5
