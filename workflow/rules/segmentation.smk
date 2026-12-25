@@ -2,24 +2,20 @@
 #              Functions              #
 #######################################
 
-def _use_gpu() -> bool:
-    return get_dict_value(
-        config,
-        "gpu",
-        "available",
-        replace_none=False,
-    )
+def _get_gpu_option(key: str, default: Any, section: str | None = None) -> Any:
+    # `gpu.<section>.<key>` (section: `basis`) if it is set, otherwise `gpu.<key>`
+    val: Any = (config["gpu"].get(section) or {}).get(key)
 
-def get_slurm_gpu_partition_name(wildcards) -> str:
-    return get_dict_value(
-        config,
-        "gpu",
-        "partition_name",
-        replace_none="gpu",
-    )
+    return get_dict_value(config, "gpu", key, replace_none=default) if val is None else val
 
-def get_slurm_extra(wildcards, num_device: int = 1) -> str:
-    return f"--gres=gpu:{num_device}" if _use_gpu() else ""
+def _use_gpu(section: str | None = None) -> bool:
+    return _get_gpu_option("available", False, section)
+
+def get_slurm_gpu_partition_name(wildcards, section: str | None = None) -> str:
+    return _get_gpu_option("partition_name", "gpu", section)
+
+def get_slurm_extra(wildcards, num_device: int = 1, section: str | None = None) -> str:
+    return f"--gres=gpu:{num_device}" if _use_gpu(section) else ""
 
 def get_link_morphology_cmd(wildcards) -> str:
     """
@@ -58,7 +54,7 @@ include: '_segmentation/basis.smk'
 #                Rules                #
 #######################################
 
-rule zipNormalisedAuxiliary10xFilesFromSegmentation:
+rule zipNormalisedAuxiliary10xFiles:
     input:
         f'{config["output_path"]}/segmentation/{{compact_segmentation_id}}/{{sample_id}}/normalised_results'
     output:

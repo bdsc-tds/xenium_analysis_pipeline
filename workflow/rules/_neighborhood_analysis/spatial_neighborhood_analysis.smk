@@ -27,7 +27,7 @@ rule runSpatialNeighborhoodAnalysis:
     script:
         "../../scripts/_neighborhood_analysis/spatial_neighborhood_analysis.R"
 
-use rule runSpatialNeighborhoodAnalysis as runPostCountCorrectionSpatialNeighborhoodAnalysis with:
+use rule runSpatialNeighborhoodAnalysis as runPostCountCorrectionBySplitSpatialNeighborhoodAnalysis with:
     input:
         xe=f'{config["output_path"]}/post_count_correction_std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/preprocessed/preprocessed_seurat.rds',
         post_processed_rctd=f'{config["output_path"]}/post_count_correction_cell_type_annotation/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/{{annotation_id}}/post_processed_output.rds'
@@ -36,7 +36,7 @@ use rule runSpatialNeighborhoodAnalysis as runPostCountCorrectionSpatialNeighbor
     log:
         f'{config["output_path"]}/post_count_correction_neighborhood_analysis/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/{{annotation_id}}/logs/runPostCountCorrectionBySplitSpatialNeighborhoodAnalysis.log'
     wildcard_constraints:
-        count_correction_id=r"(split|semi_basis_).+",
+        count_correction_id=r"(split|semi_basis).+",
         annotation_id=r".+/rctd_.+"
 
 use rule runSpatialNeighborhoodAnalysis as runPostCountCorrectionByOvrlpySpatialNeighborhoodAnalysis with:

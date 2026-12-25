@@ -3,36 +3,6 @@ library(SeuratObject)
 library(Seurat)
 library(dplyr)
 
-read_table_data <- function(file_path) {
-    if (grepl(".+\\.csv.*", file_path)) {
-        return(read.csv(file_path, check.names=FALSE))
-    } else if (grepl(".+\\.parquet$", file_path)) {
-        return(data.frame(read_parquet(file_path)))
-    } else {
-        stop("Unsupported mapping file format. Supported formats are: '.parquet', '.csv.gz' or 'csv'.")
-    }
-}
-
-load_cell_id_mapping <- function(file_path, imported_cell_id_col_name, adjust2r = TRUE) {
-    mapping <- read_table_data(file_path)
-
-    if (grepl(".+\\.csv.*", file_path)) {
-        colnames(mapping) <- gsub(" ", "_", tolower(colnames(mapping)))
-        mapping[["imported_cell_id_bak"]] <- mapping[[imported_cell_id_col_name]]
-        mapping[[imported_cell_id_col_name]] <- as.integer(gsub(
-            "^cell-",
-            "",
-            mapping[[imported_cell_id_col_name]]
-        ))
-    }
-
-    if (adjust2r) {
-        mapping[[imported_cell_id_col_name]] <- mapping[[imported_cell_id_col_name]] + 1L
-    }
-
-    return(mapping)
-}
-
 generate_xr_style_cell_names <- function(n, len = 8, seed = 42) {
     if (!is.null(seed)) {
         set.seed(seed)

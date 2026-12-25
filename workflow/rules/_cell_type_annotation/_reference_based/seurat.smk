@@ -58,22 +58,22 @@ rule runReferenceBasedSeurat:
     script:
         "../../../scripts/_cell_type_annotation/_reference_based/seurat.R"
 
-use rule runReferenceBasedSeurat as runPostCountCorrectionReferenceBasedSeurat with:
-    input:
-        query=lambda wildcards: get_path2query4annotation(
-            wildcards,
-            is_post_correction=True,
-        ),
-        reference=get_path2reference4reference_based_annotation
-    output:
-        f'{config["output_path"]}/post_count_correction_cell_type_annotation/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/{{annotation_id}}/output.rds',
-        f'{config["output_path"]}/post_count_correction_cell_type_annotation/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/{{annotation_id}}/labels.parquet',
-        f'{config["output_path"]}/post_count_correction_cell_type_annotation/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/{{annotation_id}}/scores.parquet'
-    log:
-        f'{config["output_path"]}/post_count_correction_cell_type_annotation/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/{{annotation_id}}/logs/runPostCountCorrectionBySplitReferenceBasedRCTD.log'
-    wildcard_constraints:
-        count_correction_id=r"(split|semi_basis_).+",
-        annotation_id=r"reference_based/.+/seurat/.+"
+# use rule runReferenceBasedSeurat as runPostCountCorrectionBySplitReferenceBasedSeurat with:
+#     input:
+#         query=lambda wildcards: get_path2query4annotation(
+#             wildcards,
+#             is_post_correction=True,
+#         ),
+#         reference=get_path2reference4reference_based_annotation
+#     output:
+#         f'{config["output_path"]}/post_count_correction_cell_type_annotation/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/{{annotation_id}}/output.rds',
+#         f'{config["output_path"]}/post_count_correction_cell_type_annotation/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/{{annotation_id}}/labels.parquet',
+#         f'{config["output_path"]}/post_count_correction_cell_type_annotation/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/{{annotation_id}}/scores.parquet'
+#     log:
+#         f'{config["output_path"]}/post_count_correction_cell_type_annotation/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/{{normalisation_id}}/{{annotation_id}}/logs/runPostCountCorrectionBySplitReferenceBasedRCTD.log'
+#     wildcard_constraints:
+#         count_correction_id=r"split.+",
+#         annotation_id=r"reference_based/.+/seurat/.+"
 
 use rule runReferenceBasedSeurat as runPostCountCorrectionByOvrlpyReferenceBasedSeurat with:
     input:

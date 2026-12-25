@@ -1,165 +1,105 @@
+# BASIS 0.7.9 settings for Xenium panels of a few hundred genes. The documentation of BASIS explains every key.
 [global]
-
-# Number of threads to use.
 threads = 4
-
-# Method to find cell neighbors of transcripts.
-# "centroid": use cell centroid
-# "polygon": use nucleus polygon
 cell_neighbor_method = "polygon"
 
-
-[preprocess]
-
-# Some general settings for preprocessing.
 [preprocess.general]
-
-# Path to the input data.
 input = ""
-
-# Path to output zarr file. Used as input for segmentation.
-# comment out to disable saving any files from preprocess
 output = "preprocess.zarr"
-
-# Minimum number of transcripts required per gene for inclusion.
-min_transcripts_per_gene = 1
-
-# Verbosity level for logging.
+qc_value = 20
+min_transcripts_per_gene = 200
+max_low_qv_gene_fraction = 1.0
+low_qv_cutoff = 20
+nucleusless_cells = "shrunk"
+nucleusless_area_ratio = "median"
+dim = 2
+record_controls = true
+model_controls = false
+pool_controls = false
+dist_dtype = "float32"
 verbose = 2
 
-# Cell-cell neighbors
 [preprocess.cell_cell_nbrs]
-
-# Whether to build cell-cell Potts neighborhood.
 build_cell_potts = false
-
-# Maximum number of cell neighbors per cell.
 cell_potts_k = 1
-
-# Maximum distance between cells to be considered neighbors.
 cell_potts_max_dist = 20
 
-# Transcript-cell neighbors
 [preprocess.ts_cell_nbrs]
-
-# Search radius for identifying neighboring cells.
 cell_radius = 15
 
-# Transcript-transcript neighbors
 [preprocess.ts_ts_nbrs]
+neighborhood_type = "same_gene"
+max_gene_dist = 5
+return_fixed_k = 3
 
-# Maximum spatial distance between transcripts of the same gene.
-max_gene_dist = 15
-
-# Maximum number of transcript neighbors to return per transcript.
-return_fixed_k = 10
-
-
-[segment]
-
-# Some general settings for segmentation.
 [segment.general]
-
-# Seed for random number generator.
 seed = 1
-
-# Number of iterations.
-n_iters = 2000
-
-# Fraction of iterations treated as burn-in and excluded from the posterior average.
+transcript_sampler = "mh"
+n_iters = 5000
 burnin_frac = 0.5
-
-# Thinning interval for MCMC samples.
 thin = 10
-
-# Verbosity level for logging.
 verbose = 1
-
-# For exact reproducibility at the cost of some performance
 fully_deterministic = false
-
-# Output file for the segmentation results.
+initialization = "5um"
+nuclear_init = "auto"
+stream_transcripts = false
 output = "seg.zarr"
 
-# Some settings related to transcript assignment.
-[segment.ts_assignment]
-
-# Weight β for the gene-specific Potts smoothness prior.
-# 0.0: disabled
-potts_beta_gene_specific = 0.25
-
-# Whether to update transcripts that overlap a nucleus during MH moves.
-update_nuclear_transcripts = true
-
-# Some settings related to distance priors of transcript assignment.
 [segment.distance_prior]
-
-# Probability that a proposed transcript move targets a cell of the same type as the current cell.
-prob_transcript_to_same_celltype = 0.2
-
-# Update the exponential rate parameter ω during sampling (polygon modelonly)
+prob_transcript_to_same_celltype = 1
+init_distance_omegas = ""
 distance_omegas_update = true
-
-# Whether to update ω under a truncated exponential model.
+distance_prior_shape = "gene"
 truncate_distance_omegas = true
-
-# Use a per-gene nuclear mixture component in the polygon distance model.
-distance_u = true
-
-# Update the nuclear mixture weight *u* during sampling (polygon model with mixture only).
-distance_u_update = false
-
-# Shape hyperparameter of the Gamma prior on ω.
+distance_position_density = true
+distance_omega_median = 0.25
+distance_omega_log_sd = 2.0
 distance_alpha = 1.0
+distance_beta = 1.0
+distance_u = true
+distance_u_update = false
+distance_radius_exponent = 0.0
 
-# Rate hyperparameter of the Gamma prior on ω.
-distance_beta = 1e-3
+[segment.sf]
+initial_transcript_assignments = "closest"
+transcript_reassign_frac = 0.0
+size_factors = "area"
+size_factor_area_exponent = 1.0
+size_factor_pseudocount = 0.0
+update_size_factors = true
 
-# Some settings related to cell types.
 [segment.cell_types]
-
-# External file for cell labels.
-# Comment out or leave empty to disable a customized cell type assignment.
+label_switching = true
+celltype_zero_split = true
+initial_cell_types = "auto"
+cell_type_reassign_frac = 0.0
+fix_cell_types = false
 cell_labels = ""
-
-# Number of clusters to use for cell type assignment using Leiden clustering.
-# Ignored if cell_labels is not empty.
 num_clusters = 10
-
-# Column name for cell IDs.
 cell_id_col = "cell_id"
-
-# Column name for cell labels.
 label_col = "first_type"
-
-# List of cell types to filter out.
+scores_file = ""
+min_score_threshold = 0.35
+min_cells_per_type = 100
+fix_top_npct_cells = 10
 filter_cells = ["Unknown"]
+dirichlet_alpha = 1.0
 
-# Weight β for the cell-type spatial smoothness Potts prior on the cell graph.
-# 0.0: disabled
+[segment.hyperparams]
+potts_beta_gene_specific = 0.25
 potts_beta_celltype = 0.0
-
-# Standard deviation of the Gaussian prior on μ.
-# 0.0: disabled
 sigma_mu = 0.1
-
-# Standard deviation of the Gaussian prior on θ.
-# 0.0: disabled
 sigma_theta = 0.1
-
-# Shape of the NB dispersion parameter θ.
-# "type_and_gene": per cell-type and gene
-# "gene": shared across cell types
 theta_shape = "gene"
-
-# Prior mean for log μ (log scale).
 mu_0 = 0.0
-
-# Prior precision (inverse variance) for log μ.
 tau_0 = 1.0
-
-# Shape parameter of the Gamma prior on θ.
 alpha_0 = 2.0
-
-# Rate parameter of the Gamma prior on θ.
 beta_0 = 1.0
+update_hyperparameters = true
+
+[segment.background]
+background = true
+background_model = "density"
+background_scale = 1.0
+background_prior_share = 0.1
+background_proposal_prob = 0.1

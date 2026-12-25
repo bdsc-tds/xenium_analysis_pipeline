@@ -40,7 +40,7 @@ def get_seg_data4input2_or_param4runResolvi(wildcards, for_input: bool = True) -
             r"^proseg_mode$",
             wildcards.segmentation_id,
             flags=re.IGNORECASE,
-        ) is not None else wildcards.segmentation_id
+        ) is not None else get_import_id(wildcards.segmentation_id)
 
         dir_path = os.path.join(
             prefix,
@@ -167,7 +167,7 @@ def get_params4runResolvi(wildcards, for_training: bool) -> dict[str, Any]:
         ret["max_epochs"] = get_dict_value(
             config,
             "count_correction",
-            wildcards.compact_count_correction_id,
+            wildcards.count_correction_id,
             "train",
             "max_epochs",
             replace_none=50,
@@ -176,7 +176,7 @@ def get_params4runResolvi(wildcards, for_training: bool) -> dict[str, Any]:
         ret["mixture_k"] = get_dict_value(
             config,
             "count_correction",
-            wildcards.compact_count_correction_id,
+            wildcards.count_correction_id,
             "train",
             "mixture_k",
             replace_none=50,
@@ -185,7 +185,7 @@ def get_params4runResolvi(wildcards, for_training: bool) -> dict[str, Any]:
         ret['num_samples'] = get_dict_value(
             config,
             "count_correction",
-            wildcards.compact_count_correction_id,
+            wildcards.count_correction_id,
             "predict",
             "num_samples",
             replace_none=30,
@@ -194,7 +194,7 @@ def get_params4runResolvi(wildcards, for_training: bool) -> dict[str, Any]:
         ret["batch_size"] = get_dict_value(
             config,
             "count_correction",
-            wildcards.compact_count_correction_id,
+            wildcards.count_correction_id,
             "predict",
             "batch_size",
             replace_none=1000,

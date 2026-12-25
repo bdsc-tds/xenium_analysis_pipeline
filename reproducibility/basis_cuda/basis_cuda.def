@@ -33,7 +33,7 @@ Stage: main
 
 %files
     basis_cuda.yml /opt/_env
-    BATS /opt/BATS # TODO
+    BASIS /opt/BASIS
 
 %environment
     export PATH=/opt/conda/bin:/opt/conda/condabin:$PATH
@@ -74,9 +74,18 @@ Stage: main
 # Install system packages
     apt-get install -y git vim cmake wget curl
 
+# Install GCC 15.3 from conda-forge into its own env (Ubuntu 22.04's apt only has GCC 11).
+# Not into basis_cuda: CUDA 12 PyTorch needs triton -> nvcc 12, which caps GCC below 15,
+# so the solver would quietly switch to CPU-only PyTorch.
+    mamba create -q -y -n gcc -c conda-forge "gxx=15.3"
+    /opt/conda/envs/gcc/bin/g++ --version
+
 # Create a new environment: basis_cuda
     mamba env create -q -y -f /opt/_env/basis_cuda.yml
+    mamba run -n basis_cuda python -c "import torch; assert torch.version.cuda, 'CPU-only PyTorch'"
 
-    # TODO
-    cd /opt/BATS
-    mamba run -n basis_cuda pip install "."
+    cd /opt/BASIS
+# Put basis_cuda's lib first in the rpath so the extensions load its libstdc++/libgomp.
+    CC=/opt/conda/envs/gcc/bin/gcc CXX=/opt/conda/envs/gcc/bin/g++ \
+    LDFLAGS="-Wl,-rpath,/opt/conda/envs/basis_cuda/lib" \
+    CPPFLAGS="${CPPFLAGS} -DBASIS_ENABLE_CPP_TIMING" mamba run -n basis_cuda uv pip install "."

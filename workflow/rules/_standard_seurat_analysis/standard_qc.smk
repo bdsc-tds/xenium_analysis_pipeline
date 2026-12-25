@@ -95,7 +95,7 @@ rule runStandardQC:
     script:
         "../../scripts/_standard_seurat_analysis/standard_qc.R"
 
-use rule runStandardQC as runPostCountCorrectionStandardQC with:
+use rule runStandardQC as runPostCountCorrectionBySplitStandardQC with:
     input:
         f'{config["output_path"]}/post_count_correction_std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/raw_seurat.rds'
     output:
@@ -104,7 +104,7 @@ use rule runStandardQC as runPostCountCorrectionStandardQC with:
     log:
         f'{config["output_path"]}/post_count_correction_std_seurat_analysis/{{segmentation_id}}/{{sample_id}}/{{normalisation_id}}/{{annotation_id}}/{{count_correction_id}}/logs/runPostCountCorrectionBySplitStandardQC.log'
     wildcard_constraints:
-        count_correction_id=r"(split|semi_basis_).+"
+        count_correction_id=r"(split|semi_basis).+"
 
 use rule runStandardQC as runPostCountCorrectionByOvrlpyStandardQC with:
     input:

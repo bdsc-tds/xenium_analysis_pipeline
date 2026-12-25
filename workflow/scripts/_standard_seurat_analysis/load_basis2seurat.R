@@ -7,87 +7,28 @@ snakemake@source("../../scripts/utils/run_time_utils.R")
 library(arrow)
 
 spatial_dimname <- snakemake@params[["spatial_dimname"]]
-imported_cell_id_col_name <- snakemake@params[["imported_cell_id_col_name"]]
-xr_cell_id_col_name <- snakemake@params[["xr_cell_id_col_name"]]
-use_mapping <- snakemake@params[["use_mapping"]]
+outs <- file.path(snakemake@input[["normalised"]], "outs")
 
-if (length(snakemake@params[["count_correction_method"]]) == 0) {
-  is_basis <- FALSE
+xe <- LoadXenium(data.dir = outs, molecule.coordinates = FALSE)
+
+# Imported cell "cell-<n>" is cell n of BASIS
+mapping <- read.csv(file.path(outs, "cell_id_map.csv.gz"), check.names = FALSE)
+new_ids <- mapping[["Xenium Ranger new cell ID"]]
+
+if (!is.null(snakemake@input[["expected_counts"]])) {
+  cells <- as.data.frame(read_parquet(snakemake@input[["cells"]]))
+  counts <- as.data.frame(read_parquet(snakemake@input[["expected_counts"]]))
+
+  basis_ids <- cells$xe_cell_id[match(as.integer(sub("^cell-", "", mapping[["Imported cell ID"]])), cells$cell)]
+  counts <- counts[match(basis_ids, counts$cell_id), !grepl(paste0("^cell_id$|", snakemake@params[["control_gene_pat"]]), colnames(counts))]
+  rownames(counts) <- new_ids
+
+  xe <- replace_counts_in_seurat(xe, counts)
 } else {
-  is_basis <- TRUE
-}
-
-xe <- LoadXenium(
-  data.dir = snakemake@params[["input_data"]][["dir"]],
-  molecule.coordinates = FALSE
-)
-
-mapping <- load_cell_id_mapping(snakemake@params[["input_data"]][["mapping"]], imported_cell_id_col_name)
-
-if (snakemake@params[["use_mode_counts"]]) {
-  if (use_mapping) {
-    xe <- xe[, mapping[[xr_cell_id_col_name]]]
-  }
-} else {
-  # Adjust indexing from Python 0-based to R 1-based
-  cell_metadata <- read_table_data(snakemake@params[["input_data"]][["cell_metadata"]]) %>%
-    mutate(cell = cell + 1) %>%
-    arrange(cell)
-
-  expected_counts <- read_table_data(snakemake@params[["input_data"]][["expected_counts"]])
-
-  rownames(expected_counts) <- expected_counts$cell_id
-  expected_counts <- expected_counts %>% select(-cell_id)
-
-  expected_counts <- expected_counts[, colnames(expected_counts)[!grepl(
-    snakemake@params[["control_gene_pat"]],
-    colnames(expected_counts)
-  )]]
-
-  cell_coords <- NULL
-  cell_id_prefix <- ""
-  if (use_mapping) {
-    cell_metadata <- cell_metadata[cell_metadata$cell %in% mapping[[imported_cell_id_col_name]], ]
-
-    common_info <- cell_metadata %>% select(
-      cell,
-      xe_cell_id
-    ) %>% inner_join(
-      mapping,
-      by = c("cell" = imported_cell_id_col_name)
-    )
-
-    expected_counts <- expected_counts[common_info[["xe_cell_id"]], ]
-    rownames(expected_counts) <- common_info[[xr_cell_id_col_name]]
-  } else {
-    rownames(expected_counts) <- NULL
-    cell_coords <- cell_metadata[, c("x_centroid", "y_centroid")]
-
-    if (is_basis) {
-      cell_id_prefix <- paste0(snakemake@params[["segmentation_method"]], "-")
-    } else {
-      cell_id_prefix <- paste0(snakemake@params[["count_correction_method"]], "-")
-    }
-  }
-
-  xe <- replace_counts_in_seurat(
-    xe,
-    expected_counts,
-    cell_coords,
-    cell_id_prefix
-  )
+  xe <- xe[, new_ids]
 }
 
 snakemake@source("../../scripts/_standard_seurat_analysis/_post_seurat_load_xenium.R")
+snakemake@source("../../scripts/_standard_seurat_analysis/_add_metadata_post_seurat_load_xenium.R")
 
-if (is_basis) {
-  snakemake@source("../../scripts/_standard_seurat_analysis/_add_metadata_post_seurat_load_xenium.R")
-} else {
-  snakemake@source("../../scripts/_standard_seurat_analysis/_add_metadata_post_seurat_replace_counts.R")
-}
-
-# Save object
-saveRDS(
-  xe, 
-  file = file.path(snakemake@output[[1]])
-)
+saveRDS(xe, file = snakemake@output[[1]])

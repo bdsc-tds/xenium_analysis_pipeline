@@ -29,6 +29,8 @@ Some reserved keys are listed as follows:
 
     - `cell_min_instance`: The minimum number of cells required per cell type (by default `25`). Can be decreased for smaller references.
 
+    - `_semi_basis_levels`: The levels (a subset of `levels`) whose annotation is given to semi-supervised BASIS. Leave empty to not run it for this reference.
+
 - `_gene_panel_file`: The path or the name to the gene panel file. It should be specified as a direct child of the second layer (gene panels). Leaving blank implies that the gene panel is user defined and thus invariant to the different versions of 10X xeniumranger.
 
 - `_qc`: Gene panel specific QC thresholds. It should be specified as a direct child of the second layer (gene panels). Only specify QC thresholds if the global ones are not suitable for specific gene panels. Please check the following section for global QC thresholds.
@@ -53,6 +55,24 @@ This section specifies the paths to the prebuilt singularity containers, followi
 
 This section specifies the path, either absolute or relative, to the experiment file. If a relative path is provided, it must be relative to the `config.yml` file. Please refer to the above section (experiment.yml) for details.
 
+## GPU (key: `gpu`)
+
+- `available`: Whether jobs that can use a GPU get one.
+
+- `partition_name`: The SLURM partition for these jobs.
+
+- `basis`: Optional `available` and `partition_name` for BASIS only, e.g. to run BASIS on the GPU and everything else on the CPU. Empty values fall back to the two above.
+
+## Resources per sample (key: `_per_sample`)
+
+Optional, for BASIS, whose memory and run time depend on the size of the sample. Each key is a map `sample_id: value`; `_default` applies to samples that are not listed. Without an entry, the values in the section of the method are used.
+
+- `preprocess_memory` and `segment_memory`: Memory in GB of the preprocessing and the segmentation. Doubled if the job is repeated.
+
+- `runtime`: Time limit of the segmentation in minutes.
+
+- `gpu_partition`: The SLURM partition of the segmentation.
+
 ## Reprocess (key: `reprocess`)
 
 This section controls the step of reprocessing of each experiment. This step is useful when experiments, using default gene panels, were performed at different time points and thus processed by different versions of 10X xeniumranger. To eliminate the possible discrepancy due to renamed transcripts, this step reprocess every experiment with a specific version of xeniumranger. Whether to reprocess an experiment or not is determined by comparing the versions of 10X xeniumranger. The reprocessed results are then used as input to segementation.
@@ -67,7 +87,7 @@ Note that if customised gene panels are used, the results from 10X xeniumranger 
 
 ## Segmentation (key: `segmentation`)
 
-This section specifies with key `methods` a number of methods that could be used for cell segmentation, including `10x_mm`, `10x`, `baysor`, `proseg_expected`, `proseg_mode`, and `segger`. Specifying either or both of `proseg_expected` and `proseg_mode` will only run `proseg` once. The only difference is that which read counts are used in the downstream analyses: for `proseg_expected`, the expected read counts are used, as recommended by the author of `proseg`; for `proseg_mode`, the read counts are computed by aggregating transcripts assigned to cells based on the mode of their posterior distribution.
+This section specifies with key `methods` a number of methods that could be used for cell segmentation, including `10x_mm`, `10x`, `baysor`, `proseg_expected`, `proseg_mode`, `segger`, `basis_expected`, and `basis_mode`. Specifying either or both of `proseg_expected` and `proseg_mode` will only run `proseg` once. The only difference is that which read counts are used in the downstream analyses: for `proseg_expected`, the expected read counts are used, as recommended by the author of `proseg`; for `proseg_mode`, the read counts are computed by aggregating transcripts assigned to cells based on the mode of their posterior distribution.
 
 Command line arguments for each of the methods are configured in a separate dictionary with the method name being the key. Removing any methods inside `methods` will rule them out from the workflow.
 
@@ -140,7 +160,23 @@ Command line arguments for each of the methods are configured in a separate dict
      - `use_cc`: Use connected components if specified. `False` by default.
      - `_other_options`: For options not defined in the configuration except for `--batch_size`, `--knn_method`, and `--cell_id_col`, in a form similar to that mentioned above.
 
-In addition, after acquiring results from Baysor, Proseg, and Segger, an extra step is performed where those results are normalised into the same format for the sake of downstream analysis. The corresponding arguments are specified under `_normalisation`, including:
+6. `basis`
+   [BASIS](https://github.com/bdsc-tds/BASIS) without cell type labels (for BASIS with labels see section `count_correction`). As for Proseg, `basis_expected` and `basis_mode` run BASIS once and differ in the counts used downstream: the expected counts, or one count per transcript in its most likely cell.
+
+   - `load_from`: The segmentation BASIS starts from, e.g. `10x_5um` or `10x_mm_5um`, or `raw` for the segmentation of the raw data.
+   - `_config`: The path to a BASIS configuration file in TOML format, or several versions as a map `name: path`. Each version is an independent run named `basis_{name}`.
+   - `num_iter`, `burn_in`, `thin`, `num_clusters`: Optional. If set, they overwrite the values in the BASIS configuration file.
+   - `_cell_type_interval`: Redraw the cell types every N iterations (by default `1`, every iteration). Larger values save time on very large samples.
+   - `_threads`: The maximum number of threads of the preprocessing.
+   - `_segment_threads`: The number of CPUs of the segmentation, which runs on the GPU. `1` by default.
+   - `_memory`: The maximum amount of memory (in GB) to use.
+   - `_runtime`: The time limit of the segmentation in minutes.
+
+   Coexpression, the joint Scanpy analysis and resolVI read the Xenium Ranger import, so for `basis_expected` they also use the mode counts.
+
+   After the segmentation, the output is checked (`raw_results/checks.json`): complete, consistent, and made with the settings of the configuration file. If a check fails, the pipeline stops for this sample and keeps the output of BASIS. BASIS jobs are repeated at most once. The import needs Xenium Ranger 4 or later.
+
+In addition, after acquiring results from Baysor, Proseg, Segger, and BASIS, an extra step is performed where those results are normalised into the same format for the sake of downstream analysis. The corresponding arguments are specified under `_normalisation`, including:
 
 - `localcores`: The maximum number of threads to use.
 
@@ -238,6 +274,18 @@ This section for now only supports reference based approach (specified with key 
      - `nrounds`: #TODO
      - `eta`: #TODO
      - `_other_options`: Same as above.
+
+## Count correction (key: `count_correction`)
+
+### `semi_basis`
+
+BASIS with the cell type annotation of another segmentation as input. It is listed as `semi_basis_expected` and `semi_basis_mode` in `methods`, and runs for the annotation levels given as `_semi_basis_levels` in the experiment file. The keys are those of `basis` in section `segmentation`, except for `num_clusters`, and:
+
+- `load_from`, `_config`: If left empty, the values of `basis` in section `segmentation` are used.
+
+- `annotation_from`: The annotation method that provides the labels, `rctd_class_aware` or `rctd_class_unaware`.
+
+- `use_scores`: Whether BASIS also gets the scores of this annotation, to find uncertain labels.
 
 ## Marker genes (key: `marker_genes`)
 

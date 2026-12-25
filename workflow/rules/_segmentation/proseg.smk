@@ -159,7 +159,7 @@ rule convertProsegCountsFormat:
         "--out_expected_counts {output[1]} "
         "-l {log}"
 
-checkpoint normaliseProseg:
+rule normaliseProseg:
     input:
         data_dir=lambda wildcards: get_input2_or_params4run10x(wildcards),
         segmentation=f'{config["output_path"]}/segmentation/proseg/{{sample_id}}/processed_results/baysor-transcript-metadata.csv',
@@ -234,9 +234,14 @@ rule mapProsegRawAndNormalisedCells:
     log:
         f'{config["output_path"]}/segmentation/proseg/{{sample_id}}/logs/mapProsegRawAndNormalisedCells.log'
     resources:
-        mem_mb=lambda wildcards, attempt: min(
-            5 * attempt * 1024,
-            102400,
+        mem_mb=lambda wildcards, attempt: max(
+            sum(
+                get_size(i) for i in get_input2_or_params4mapProsegRawAndNormalisedCells(
+                    wildcards,
+                    for_input=True,
+                )
+            ) * 10**-6 * attempt * 10,
+            2048
         )
     conda:
         "../../envs/pyarrow.yml"
