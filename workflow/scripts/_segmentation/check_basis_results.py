@@ -32,7 +32,7 @@ fc = np.load(cache / "fixed_cell.npy", mmap_mode="r") if (cache / "fixed_cell.np
 ck("expected counts = 1 - background + fixed", abs(ex - (n - bg.astype(float).sum()) - nf) < 1e-4 * n, f"{ex:,.0f}")
 if "background_nu" in u:
     nu = np.asarray(u["background_nu"][:]); ck("background densities finite and above 0", bool(np.isfinite(nu).all() and (nu > 0).all()))
-t = np.asarray(g["obs/final_assignment"][:]); f = np.asarray(g["obs/cell_type_assignment_fixed"][:]); ini = np.asarray(g["obs/initial_assignment"][:])
+t = np.asarray(g["obs/final_assignment"][:]); f = np.asarray(g["obs/cell_type_assignment_fixed"][:]) if "cell_type_assignment_fixed" in g["obs"] else np.zeros(nc, bool); ini = np.asarray(g["obs/initial_assignment"][:])
 tr = np.asarray(u["background_nu_trace"][:]) if "background_nu_trace" in u else None
 R |= dict(n_transcripts=n, n_cells=nc, n_genes=g["layers/integer_counts"].attrs["shape"][1], n_fixed_transcripts=int(len(fc)), n_iters=int(log["n_iters"]), potts=float(log["potts_beta_gene_specific"]),
   assigned_pct=100 * float((cell >= 0).mean()), background_pct_mode=100 * float((cell < 0).mean()), background_pct_mean=100 * float(bg.astype(float).mean()), n_types=int(len(np.unique(t))),
