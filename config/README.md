@@ -146,9 +146,13 @@ In addition, after acquiring results from Baysor, Proseg, and Segger, an extra s
 
 - `localmem`: The maximum amount of memory (in GB) to use.
 
-Xenium Ranger copies `morphology.ome.tif` from the input bundle into every segmentation output (`normalised_results/outs/`) and into reprocessed bundles (`reprocessed/<sample>/results/outs/`). With `_link_morphology: true` (the default), the copy is replaced by a symlink to the image in the raw Xenium folder once Xenium Ranger has finished (also for reprocessed samples, so links never depend on pipeline outputs), if both files are byte-identical; otherwise the copy is kept. The link is relative, or absolute when the output and the bundle only share the filesystem root (e.g. two different storage mounts). If linking fails, the copy is kept and the rule still succeeds. Set it to `false` to keep full copies, e.g. when an output folder will be moved or shared without the raw data.
+- `_keep_files`: `all` (the default) or `needed`. Xenium Ranger writes the transcripts, the images and its own analysis again into the output of every import. With `needed`, only the files that later steps read are kept in `normalised_results/outs/`: `cell_feature_matrix.h5`, `cells.parquet`, `cell_id_map.csv.gz`, `cell_boundaries.parquet`, `nucleus_boundaries.parquet`, `experiment.xenium`, `gene_panel.json`, `metrics_summary.csv`, linked morphology images, and `transcripts.parquet` if Ovrlpy or resolVI is used. The output of the import can then no longer be opened in Xenium Explorer or submitted to GEO. The segmentations of `10x` and `10x_mm` always keep all files, since other methods start from them.
 
-> **Warning:** with linking on, `morphology.ome.tif` in `<output_path>/segmentation/` and `<output_path>/reprocessed/` points to the image in the raw Xenium folder. Be careful when deleting these folders with `rm -rf`: remove the output folders themselves (this deletes only the links), never a path that resolves through a link into the raw folder, and do not write to or overwrite `morphology.ome.tif` in an output, as that changes the raw image.
+- `_keep_extra_files`: With `needed`, a list of more files or folders of `normalised_results/outs/` to keep.
+
+Xenium Ranger copies the morphology images (`morphology.ome.tif` and `morphology_focus/`) from the input bundle into every segmentation output (`normalised_results/outs/`) and into reprocessed bundles (`reprocessed/<sample>/results/outs/`). With `_link_morphology: true` (the default), each copy is replaced by a symlink once Xenium Ranger has finished, if there is a byte-identical image in the raw Xenium folder (also for reprocessed samples) or, for imported segmentations, in the bundle that was imported into; otherwise the copy is kept. The second case applies to focus images that Xenium Ranger rewrites in the `10x` segmentations: imports then link to that output, so do not delete it on its own. The link is relative, or absolute when the output and the original only share the filesystem root (e.g. two different storage mounts). If linking fails, the copy is kept and the rule still succeeds. Set it to `false` to keep full copies, e.g. when an output folder will be moved or shared without the raw data.
+
+> **Warning:** with linking on, the morphology images in `<output_path>/segmentation/` and `<output_path>/reprocessed/` point to images in the raw Xenium folder. Be careful when deleting these folders with `rm -rf`: remove the output folders themselves (this deletes only the links), never a path that resolves through a link into the raw folder, and do not write to or overwrite the images in an output, as that changes the raw image.
 
 ## Standard Seurat analysis (key: `standard_seurat_analysis`)
 
@@ -180,6 +184,11 @@ This section specifies parameters in the standard Seurat analysis workflow.
    Parameters used in clustering.
 
    - `resolution`: Parameter for `Seurat::FindClusters`. `0.8` by default.
+
+5. `_keep_intermediate_files`
+   `true` by default. With `false`, the Seurat objects (`raw_seurat.rds`, `qced_seurat.rds`, `normalised_seurat.rds`, `preprocessed_seurat.rds`) and the tables `data.parquet`, `scale_data.parquet` and `pca.parquet` are temporary: Snakemake deletes them when no remaining step reads them. They are made again if a later run needs them.
+
+   Files of a run that stopped early are not deleted by later runs. Remove them with the same command plus `--delete-temp-output` once all results are complete.
 
 ## Coexpression (key: `coexpression`)
 

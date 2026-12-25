@@ -181,6 +181,7 @@ rule normaliseBaysor:
             f'{config["output_path"]}/segmentation/baysor/{wildcards.sample_id}/logs/normaliseBaysor.log'
         ),
         link_morphology=get_link_morphology_cmd,
+        keep_needed_files=get_keep_needed_files_cmd(),
         localmem=get_dict_value(
             config,
             "segmentation",
@@ -214,4 +215,5 @@ rule normaliseBaysor:
         "--units=microns "
         "--localcores={threads} "
         "--localmem={params.localmem} &> {params.abs_log} && "
-        "{{ {params.link_morphology} normalised_results/outs >> {params.abs_log} 2>&1 || echo 'link_morphology: failed, kept the copy' >> {params.abs_log}; }}"
+        "{{ {params.link_morphology} normalised_results/outs {params.abs_input_data_dir} >> {params.abs_log} 2>&1 || echo 'link_morphology: failed, kept the copy' >> {params.abs_log}; }} && "
+        "{params.keep_needed_files} >> {params.abs_log} 2>&1"

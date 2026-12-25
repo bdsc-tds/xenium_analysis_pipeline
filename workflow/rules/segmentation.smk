@@ -23,9 +23,9 @@ def get_slurm_extra(wildcards, num_device: int = 1) -> str:
 
 def get_link_morphology_cmd(wildcards) -> str:
     """
-    Command run after xeniumranger as `<cmd> normalised_results/outs`: replaces the copied
-    morphology.ome.tif with a symlink to the image in the raw Xenium folder, also for reprocessed
-    samples (`segmentation._link_morphology`, default true), or does nothing.
+    Command run after xeniumranger as `<cmd> normalised_results/outs [<input bundle>]`: replaces the copied
+    morphology images with symlinks to the identical images in the raw Xenium folder, also for reprocessed
+    samples, or in the input bundle (`segmentation._link_morphology`, default true), or does nothing.
     """
     if get_dict_value(config, "segmentation", "_link_morphology", replace_none=True, inexist_key_ok=True):
         raw_dir: str = normalise_path(
@@ -41,6 +41,44 @@ def get_link_morphology_cmd(wildcards) -> str:
         ])
 
     return "true"
+
+def get_keep_needed_files_cmd() -> str:
+    """
+    Command run in the folder of normalised_results after a segmentation was imported into Xenium Ranger: deletes the
+    files no later rule reads (`segmentation._normalisation._keep_files: needed`), or does nothing (`all`, the default).
+    """
+    keep: str = get_dict_value(config, "segmentation", "_normalisation", "_keep_files", replace_none="all", inexist_key_ok=True)
+
+    if keep not in ("all", "needed"):
+        raise RuntimeError(f"Error! segmentation._normalisation._keep_files must be 'all' or 'needed', got {keep}.")
+
+    if keep == "all":
+        return "true"
+
+    # Read by the workflow: Seurat, Scanpy and coexpression (counts, cells, specs, metrics), cell ID mapping
+    files: list[str] = [
+        "experiment.xenium",
+        "metrics_summary.csv",
+        "gene_panel.json",
+        "cell_feature_matrix.h5",
+        "cells.parquet",
+        "cell_id_map.csv.gz",
+        "cell_boundaries.parquet",
+        "nucleus_boundaries.parquet",
+    ]
+
+    # Ovrlpy and resolVI start from the transcripts
+    if any(i.startswith(("ovrlpy", "resolvi")) for i in COUNT_CORRECTION_ID):
+        files.append("transcripts.parquet")
+
+    files.extend(get_dict_value(config, "segmentation", "_normalisation", "_keep_extra_files", replace_none=[], inexist_key_ok=True))
+
+    return " ".join([
+        "bash",
+        os.path.join(workflow.basedir, "scripts/_segmentation/keep_needed_files.sh"),
+        "normalised_results/outs",
+        *files,
+    ])
 
 
 ######################################

@@ -1,44 +1,37 @@
 #!/usr/bin/env bash
-# Replace the copy of morphology.ome.tif that xeniumranger writes into outs/ with a relative symlink to
-# the image in the raw Xenium folder (also for reprocessed samples), when both files are byte-identical.
-# Saves one full copy of the image per segmentation output. Any other case keeps the copy and only prints why.
+# Replace the copies of the morphology images that xeniumranger writes into outs/ (morphology*.ome.tif and
+# morphology_focus/*) with symlinks to the byte-identical image in the raw Xenium folder (also for reprocessed samples)
+# or, if given, in the bundle xeniumranger read. Images without an identical original keep their copy.
 #
-# Usage: link_morphology.sh <raw_xenium_dir> <outs_dir>
+# Usage: link_morphology.sh <raw_xenium_dir> <outs_dir> [<input_bundle_dir>]
 set -euo pipefail
 
-bundle_img="$1/morphology.ome.tif"
-copy="$2/morphology.ome.tif"
+outs_dir=$(realpath "$2")
 
-# Nothing to do without both files, or when the copy is already a link
-if [ ! -f "$bundle_img" ] || [ ! -f "$copy" ] || [ -L "$copy" ]; then
-    echo "link_morphology: skipped, missing file or already a link: $copy"
-    exit 0
-fi
+for copy in "$outs_dir"/morphology*.ome.tif "$outs_dir"/morphology_focus/*; do
+    if [ ! -f "$copy" ] || [ -L "$copy" ]; then continue; fi
 
-# Keep the copy unless it is byte-identical to the bundle image
-if ! cmp -s "$bundle_img" "$copy"; then
-    echo "link_morphology: kept the copy, it differs from $bundle_img"
-    exit 0
-fi
+    # xeniumranger versions name the focus images differently, so all images of the same size are compared
+    for img in "$1"/morphology*.ome.tif "$1"/morphology_focus/* ${3:+"$3"/morphology*.ome.tif "$3"/morphology_focus/*}; do
+        if [ ! -f "$img" ] || [ "$(stat -Lc %s "$img")" != "$(stat -c %s "$copy")" ] || ! cmp -s "$img" "$copy"; then continue; fi
 
-# Relative target between the physical folders, so links stay valid when the output path is itself a symlink;
-# absolute when the two only share the filesystem root (e.g. /scratch vs /work)
-outs_dir=$(realpath "$(dirname "$copy")")
-target=$(realpath "$bundle_img")
-if [ "$(cut -d/ -f2 <<< "$outs_dir")" = "$(cut -d/ -f2 <<< "$target")" ]; then
-    rel=$(realpath --relative-to="$outs_dir" "$target")
-else
-    rel="$target"
-fi
+        # Relative link, so it stays valid when the output path is itself a symlink; absolute when the two only share
+        # the filesystem root (e.g. /scratch vs /work)
+        dir=$(dirname "$copy")
+        target=$(realpath "$img")
+        if [ "$(cut -d/ -f2 <<< "$dir")" = "$(cut -d/ -f2 <<< "$target")" ]; then
+            target=$(realpath --relative-to="$dir" "$target")
+        fi
 
-# Create the link next to the copy and check it resolves to the bundle image before swapping it in
-tmp="$outs_dir/.morphology.ome.tif.tmp_link"
-rm -f "$tmp"
-ln -s "$rel" "$tmp"
-if [ ! "$tmp" -ef "$bundle_img" ]; then
-    rm -f "$tmp"
-    echo "link_morphology: link does not resolve to $bundle_img, kept the copy"
-    exit 0
-fi
-mv -T "$tmp" "$outs_dir/morphology.ome.tif"
-echo "link_morphology: $copy -> $rel"
+        # Check that the link resolves before swapping it in
+        ln -sfn "$target" "$dir/.tmp_link"
+        if [ "$dir/.tmp_link" -ef "$img" ]; then
+            mv -T "$dir/.tmp_link" "$copy"
+            echo "link_morphology: $copy -> $target"
+        fi
+        rm -f "$dir/.tmp_link"
+        break
+    done
+
+    [ -L "$copy" ] || echo "link_morphology: kept the copy, no identical original: $copy"
+done
